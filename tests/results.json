@@ -247,7 +247,7 @@
    "pass": true
   },
   {
-   "name": "review.html: points wording; Referee score display-only with preselected tier; no auto-approve",
+   "name": "review.html: points wording; Referee score display-only with preselected tier; auto-approve stays off",
    "pass": true
   },
   {

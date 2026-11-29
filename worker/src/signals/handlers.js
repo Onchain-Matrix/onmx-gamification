@@ -8,6 +8,7 @@ import { SIGNAL_POLICY, REFERRAL_POLICY, referralL1Points, referralL2Points, cap
 import { randomId, randomBytes, sha256Hex, timingSafeEqual } from "../lib/crypto.js";
 import { rateLimit } from "../lib/rate.js";
 import { verifyRefToken, readCookie, REF_COOKIE } from "./referral-link.js";
+import { scoreRowToPublic } from "./ai-review.js";
 
 const REF_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -293,8 +294,25 @@ export async function handleResolveRef(env, url) {
 const ADMIN_SELECT = `SELECT s.*, p.handle AS player_handle, p.ip_hash AS player_ip, p.referrer_id AS player_referrer,
   rp.handle AS referrer_handle, rp.ip_hash AS referrer_ip,
   (SELECT COUNT(*) FROM signals s2 WHERE s2.target_key = s.target_key AND s2.id <> s.id AND s.target_key IS NOT NULL) AS same_target_count,
-  (SELECT COUNT(*) FROM signals s3 WHERE s3.player_id = s.player_id AND s3.status = 'approved') AS player_approved_count
-  FROM signals s JOIN signal_players p ON p.id = s.player_id LEFT JOIN signal_players rp ON rp.id = p.referrer_id`;
+  (SELECT COUNT(*) FROM signals s3 WHERE s3.player_id = s.player_id AND s3.status = 'approved') AS player_approved_count,
+  sc.status AS score_status,
+  sc.prescreen_version AS score_prescreen_version,
+  sc.prescreen_verdict AS score_prescreen_verdict,
+  sc.reject_reason AS score_reject_reason,
+  sc.cluster_id AS score_cluster_id,
+  sc.cluster_size AS score_cluster_size,
+  sc.auto_approve_blocked AS score_auto_approve_blocked,
+  sc.model AS score_model,
+  sc.prompt_version AS score_prompt_version,
+  sc.substance AS score_substance,
+  sc.confidence AS score_confidence,
+  sc.suggested_tier AS score_suggested_tier,
+  sc.reasons_json AS score_reasons_json,
+  sc.flags_json AS score_flags_json,
+  sc.would_auto_approve AS score_would_auto_approve,
+  sc.scored_at AS score_scored_at
+  FROM signals s JOIN signal_players p ON p.id = s.player_id LEFT JOIN signal_players rp ON rp.id = p.referrer_id
+  LEFT JOIN signal_scores sc ON sc.signal_id = s.id`;
 
 function adminRow(r) {
   let outcomes = null;
@@ -318,59 +336,47 @@ function adminRow(r) {
       otherSignalsOnTarget: Number(r.same_target_count) || 0,
       firstApproval: (Number(r.player_approved_count) || 0) === 0,
     },
+    score: r.score_status
+      ? scoreRowToPublic({
+          status: r.score_status,
+          prescreen_version: r.score_prescreen_version,
+          prescreen_verdict: r.score_prescreen_verdict,
+          reject_reason: r.score_reject_reason,
+          cluster_id: r.score_cluster_id,
+          cluster_size: r.score_cluster_size,
+          auto_approve_blocked: r.score_auto_approve_blocked,
+          model: r.score_model,
+          prompt_version: r.score_prompt_version,
+          substance: r.score_substance,
+          confidence: r.score_confidence,
+          suggested_tier: r.score_suggested_tier,
+          reasons_json: r.score_reasons_json,
+          flags_json: r.score_flags_json,
+          would_auto_approve: r.score_would_auto_approve,
+          scored_at: r.score_scored_at,
+        })
+      : null,
   };
 }
 
 export async function adminList(env, url) {
   const status = String(url.searchParams.get("status") || "pending");
   const limit = Math.min(500, Math.max(1, Number(url.searchParams.get("limit")) || 100));
-  const where = ["pending", "approved", "rejected"].includes(status) ? `WHERE s.status = ?` : "";
-  const stmt = env.DB.prepare(`${ADMIN_SELECT} ${where} ORDER BY s.submitted_at ${status === "pending" ? "ASC" : "DESC"} LIMIT ${limit}`);
-  const rows = where ? await stmt.bind(status).all() : await stmt.all();
-  const signals = (rows.results || []).map(adminRow);
-  const scores = await loadRefereeScores(env, signals.map((x) => x.id));
-  for (const sig of signals) sig.score = scores.get(sig.id) || null;
-  return [200, { ok: true, status, signals }];
+  let where = "";
+  let bind = [];
+  if (["pending", "approved", "rejected"].includes(status)) {
+    where = "WHERE s.status = ?";
+    bind = [status];
+  } else if (status === "borderline") {
+    where = "WHERE s.status = 'pending' AND sc.signal_id IS NOT NULL AND sc.would_auto_approve = 0 AND sc.status IN ('scored','prescreen_reject')";
+  }
+  const order = status === "pending" || status === "borderline" ? "ASC" : "DESC";
+  const stmt = env.DB.prepare(`${ADMIN_SELECT} ${where} ORDER BY s.submitted_at ${order} LIMIT ${limit}`);
+  const rows = bind.length ? await stmt.bind(...bind).all() : await stmt.all();
+  return [200, { ok: true, status, signals: (rows.results || []).map(adminRow) }];
 }
 
-/**
- * Referee (AI review) scores for the reviewer console — READ ONLY, display only.
- * Rows live in signal_scores (migration 0004, written only by the shadow-mode reviewer on branch ai-review-v1).
- * Nothing on main writes scores, changes status, or approves from a score. Missing table/rows → no score.
- */
-function parseJsonArr(v) {
-  try { const a = JSON.parse(v || "[]"); return Array.isArray(a) ? a.map((x) => String(x)).slice(0, 20) : []; } catch { return []; }
-}
-export function scoreRowToPublic(r) {
-  if (!r) return null;
-  return {
-    status: r.status,
-    prescreenVerdict: r.prescreen_verdict || null,
-    rejectReason: r.reject_reason || null,
-    model: r.model || null,
-    promptVersion: r.prompt_version || null,
-    substance: r.substance == null ? null : Number(r.substance),
-    confidence: r.confidence == null ? null : Number(r.confidence),
-    suggestedTier: ["accepted", "strong", "outstanding"].includes(r.suggested_tier) ? r.suggested_tier : null,
-    reasons: parseJsonArr(r.reasons_json),
-    flags: parseJsonArr(r.flags_json),
-    scoredAt: r.scored_at || null,
-  };
-}
-async function loadRefereeScores(env, ids) {
-  const out = new Map();
-  if (!ids.length) return out;
-  try {
-    for (let i = 0; i < ids.length; i += 90) {
-      const chunk = ids.slice(i, i + 90);
-      const res = await env.DB.prepare(`SELECT * FROM signal_scores WHERE signal_id IN (${chunk.map(() => "?").join(",")})`).bind(...chunk).all();
-      for (const r of res.results || []) out.set(r.signal_id, scoreRowToPublic(r));
-    }
-  } catch {
-    // signal_scores not present (migration 0004 not applied) → show no scores; never fail the list.
-  }
-  return out;
-}
+/** Referee scores from signal_scores are advice only. Shadow mode may write rows; nothing auto-approves. */
 
 /**
  * referral-pct-v1: on every approved signal (and on outcome-bonus changes) the referred player's inviter earns 5% and the

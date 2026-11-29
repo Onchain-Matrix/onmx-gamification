@@ -443,13 +443,14 @@ t("season dates: Nov 30 12:00 PM ET → Dec 21 12:00 PM ET; no leftover Nov 25 /
   ok(!/Nov(ember)? 25|Dec(ember)? 16\b|2026-11-25|2026-12-16|6:00 PM/.test(h + ui), "no Nov 25 / Dec 16 / 6:00 PM leftover in page/UI");
   ok(/const seasonEndShort = fmtShort\(SEASON\.end\)/.test(h), "end shown with its 12:00 PM ET time");
 });
-t("review.html: points wording; Referee score display-only with preselected tier; no auto-approve", () => {
+t("review.html: points wording; Referee score display-only with preselected tier; auto-approve stays off", () => {
   const r = readFileSync(new URL("../review.html", import.meta.url), "utf8");
   ok(/writes points to the ledger/.test(r) && /" points" : ""/.test(r) && /\) \+ " points"; \};/.test(r), "points labels");
   ok(!/Credits/.test(r), "no Credits wording on the reviewer page");
   ok(/No Referee score yet/.test(r) && /substance \$\{esc\(sc\.substance\)\}\/100/.test(r) && /Rule flags/.test(r), "score box");
   ok(/suggestedTier === t \? " selected"/.test(r), "suggested tier preselected");
-  ok(!/auto-approve"|\/score"|scorePending/.test(r), "no auto-approve or scoring trigger on main");
+  ok(/auto-approve off/.test(r) && /Auto-approve stays off/.test(r) && /nothing is approved automatically/.test(r), "auto-approve stays off");
+  ok(/id="scorePending"/.test(r) && /\/v1\/admin\/signals\/score/.test(r) && /Status and points were not changed/.test(r), "shadow score trigger is advisory only");
 });
 const SG = await import("../src/signals-ui.js");
 t("page referral link handoff: /referral/<handle> share link; rt token kept 30 days in localStorage; expired dropped; ?ref= still read", () => {

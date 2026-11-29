@@ -352,8 +352,7 @@ describe("signals API", () => {
     expect(list.status).toBe(200);
     const a = list.json.signals.find((x) => x.id === s1.json.id);
     const b = list.json.signals.find((x) => x.id === s2.json.id);
-    expect(a.score).toMatchObject({ status: "scored", substance: 82, confidence: 0.9, suggestedTier: "strong", reasons: ["Adds a concrete treasury question"], flags: ["mentions_onmx"], prescreenVerdict: "pass" });
-    expect("wouldAutoApprove" in a.score).toBe(false);
+    expect(a.score).toMatchObject({ status: "scored", substance: 82, confidence: 0.9, suggestedTier: "strong", reasons: ["Adds a concrete treasury question"], flags: ["mentions_onmx"], prescreenVerdict: "pass", wouldAutoApprove: true });
     expect(b.score).toBeNull();
     expect(a.status).toBe("pending");
     expect((await ledger(r.json.playerId)).length).toBe(0);
