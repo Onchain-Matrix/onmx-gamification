@@ -152,12 +152,65 @@ export const HOW_TO_PLAY = Object.freeze({
 export const PRIZE_COPY = "Season 1 prize: $600 paid in BNB — $300 / $200 / $100 for the top 3.";
 
 /**
+ * Championship placement table (owner decision, K1 option 2, Nov 30 2026).
+ * Places 1st–10th in a season receive these championship points; 11th and below receive 0.
+ * Championship standings sum these points across completed seasons. Skipping a season adds 0.
+ * Separate from season points, which rank the Season 1 $600 BNB prize. Championship prize: TBD.
+ * Public copy must not use the old shorthand name for this table. Terms are provisional.
+ */
+export const CHAMPIONSHIP_POINTS_TABLE = Object.freeze([25, 18, 15, 12, 10, 8, 6, 4, 2, 1]);
+
+export const CHAMPIONSHIP_TABLE_COPY = "1st 25, 2nd 18, 3rd 15, 4th 12, 5th 10, 6th 8, 7th 6, 8th 4, 9th 2, 10th 1. 11th and below receive 0.";
+
+export const CHAMPIONSHIP_RULES_COPY = "Championship points (provisional): your place at the end of each season is converted to championship points, then added up across completed seasons. Table: " + CHAMPIONSHIP_TABLE_COPY + " Skipping a season adds 0; totals carry forward. The Season 1 prize of $600 paid in BNB — $300 / $200 / $100 for the top 3, paid at the end of Season 1 — is a separate ranking by season points. Championship prize: TBD.";
+
+/** Championship points for a 1-based season place. 11th and below, or invalid places, are 0. */
+export function championshipPointsForPlace(place, table = CHAMPIONSHIP_POINTS_TABLE) {
+  const r = Math.floor(Number(place));
+  if (!Number.isFinite(r) || r < 1) return 0;
+  return Number(table[r - 1]) || 0;
+}
+
+/**
+ * Rank a season's retained rows by season score and attach championship points from the placement table.
+ * Stored seasonPoints on the row are ignored so the table stays authoritative.
+ * Players with no positive season score receive 0 championship points and no place.
+ */
+export function seasonChampionshipRows(results, table = CHAMPIONSHIP_POINTS_TABLE) {
+  if (!Array.isArray(results) || !results.length) return [];
+  const rows = results.map(r => ({
+    account: String(r.account || ""),
+    handle: r.handle || String(r.account || "").replace(/^@/, ""),
+    score: Number(r.score) || 0
+  })).filter(r => r.account);
+  rows.sort((a, b) => b.score - a.score || String(a.account).localeCompare(String(b.account)));
+  let place = 0;
+  for (const r of rows) {
+    if (r.score > 0) {
+      place += 1;
+      r.rank = place;
+      r.championshipPoints = championshipPointsForPlace(place, table);
+    } else {
+      r.rank = null;
+      r.championshipPoints = 0;
+    }
+  }
+  return rows;
+}
+
+/** True when a season snapshot has at least one player with a positive season score. */
+export function hasRetainedSeasonResults(results) {
+  return Array.isArray(results) && results.some(r => (Number(r.score) || 0) > 0);
+}
+
+/**
  * Retained season definitions for Results history + cumulative Championship.
  * SEASON above is the active/editable current season; prior seasons are appended here when closed.
  * Do not invent future seasons — only configured entries. Static Pages derives views at load time.
  * status: "upcoming" | "active" | "completed" (derived from now vs start/end at runtime if omitted).
- * results: optional retained top rows [{account, handle, score, seasonPoints}] after a season closes with real data.
- * Empty/all-zero fixtures must NOT be treated as winners (see seasonStandings).
+ * results: optional retained top rows [{account, handle, score}] after a season closes with real data.
+ * Championship points are derived from final placement, not from a stored points field.
+ * Empty/all-zero fixtures must NOT be treated as winners (see hasRetainedSeasonResults).
  */
 export const SEASON_HISTORY = Object.freeze([
   Object.freeze({
@@ -183,23 +236,23 @@ export function completedSeasons(history = SEASON_HISTORY, nowMs = Date.now()) {
 }
 
 /**
- * Cumulative championship: SUM of retained per-season points across seasons played.
+ * Cumulative championship: SUM of placement-based championship points across completed seasons.
+ * Each season, final place is converted with championshipPointsForPlace (25…1 for 1st–10th, 0 after).
  * Skipping a season adds 0 (no penalty/decay). Referral/airdrop credits excluded.
- * Only counts seasons with real retained results (non-null, with positive seasonPoints somewhere).
+ * Only counts seasons with real retained results (at least one positive season score).
  */
-export function cumulativeChampionship(history = SEASON_HISTORY, nowMs = Date.now()) {
+export function cumulativeChampionship(history = SEASON_HISTORY, nowMs = Date.now(), table = CHAMPIONSHIP_POINTS_TABLE) {
   const totals = new Map();
   for (const s of history) {
     if (seasonStatus(s, nowMs) !== "completed") continue;
-    const rows = s.results;
-    if (!Array.isArray(rows) || !rows.length) continue;
-    if (!rows.some(r => (Number(r.seasonPoints) || 0) > 0)) continue; // ignore all-zero empty fixtures
-    for (const r of rows) {
-      const id = String(r.account || "");
+    const raw = s.results;
+    if (!hasRetainedSeasonResults(raw)) continue;
+    for (const r of seasonChampionshipRows(raw, table)) {
+      const id = r.account;
       if (!id) continue;
-      const cur = totals.get(id) || { account: id, handle: r.handle || id.replace(/^@/, ""), points: 0, seasonsPlayed: 0 };
-      cur.points += Number(r.seasonPoints) || 0;
-      cur.seasonsPlayed += 1;
+      const cur = totals.get(id) || { account: id, handle: r.handle, points: 0, seasonsPlayed: 0 };
+      cur.points += r.championshipPoints || 0;
+      if (r.score > 0) cur.seasonsPlayed += 1;
       if (r.handle) cur.handle = r.handle;
       totals.set(id, cur);
     }
@@ -229,7 +282,8 @@ export const CONFIG = Object.freeze({
   REFERRAL_TIERS: REFERRAL_POLICY,
   REFERRAL_POLICY,
   GATES: [ { day: 30, share: 0.5 }, { day: 60, share: 0.5 } ],
-  F1_POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1],
+  // Same placement table as CHAMPIONSHIP_POINTS_TABLE (1st–10th; 11th+ are 0).
+  CHAMPIONSHIP_POINTS: CHAMPIONSHIP_POINTS_TABLE,
   // Next-round head start (raw scoring points): #1–5 +25, #6–10 +15, #11–20 +5; #21+ 0. = 0.25/0.15/0.05 Credits at 100 pts/Credit.
   HEADSTART: { placement: [25, 25, 25, 25, 25, 15, 15, 15, 15, 15, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5] },
   // Display only: 100 raw scoring points = 1 Credit. Not an airdrop/token rate. Key name kept for compatibility.

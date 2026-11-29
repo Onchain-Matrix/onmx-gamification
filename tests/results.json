@@ -1,7 +1,7 @@
 {
  "summary": {
-  "total": 62,
-  "passed": 62,
+  "total": 63,
+  "passed": 63,
   "failed": 0,
   "engine": "provisional-0.1 (UNAPPROVED)"
  },
@@ -91,7 +91,7 @@
    "pass": true
   },
   {
-   "name": "F1 points top10 and championship sums",
+   "name": "championship points top10 table and round standings sums",
    "pass": true
   },
   {
@@ -179,7 +179,11 @@
    "pass": true
   },
   {
-   "name": "cumulative championship: S1=20 skip S2 => 20; S3 adds; empty fixtures ignored; referral excluded",
+   "name": "cumulative championship: placement table, skip adds 0, stored seasonPoints ignored",
+   "pass": true
+  },
+  {
+   "name": "public copy has no visible F1 or Formula 1 and publishes the championship table",
    "pass": true
   },
   {

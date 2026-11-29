@@ -1,7 +1,7 @@
 // ONMX Gamification shared scoring engine — PROVISIONAL, NEW, UNAPPROVED LOGIC.
 // No existing production scoring source was found (read-only check of OnchainNeo GitHub + /workspace).
 // Used by BOTH the dashboard (index.html) and the simulation (sim/) — one implementation.
-import { CONFIG, inHalfOpenWindow } from "./config.js";
+import { CONFIG, championshipPointsForPlace, inHalfOpenWindow } from "./config.js";
 
 const DAY_MS = 86400000;
 export function safeNum(x, cfg = CONFIG) {
@@ -118,7 +118,7 @@ export function scoreRace(race, tasks, accounts, prevRows, cfg = CONFIG) {
     const hs = own > 0 ? headStart(prevRank.get(a.account), cfg) : 0; // placement uses prev rank only => cannot compound
     rows.push({ account: a.account, own, headStart: hs, score: Math.min(own + hs, cfg.MAX_VALUE) });
   }
-  rankSort(rows).forEach((r, i) => { r.rank = i + 1; r.points = r.score > 0 ? (cfg.F1_POINTS[i] || 0) : 0; });
+  rankSort(rows).forEach((r, i) => { r.rank = i + 1; r.points = r.score > 0 ? championshipPointsForPlace(i + 1, cfg.CHAMPIONSHIP_POINTS) : 0; });
   return rows;
 }
 

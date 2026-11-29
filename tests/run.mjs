@@ -1,7 +1,7 @@
 // Deterministic tests for the shared engine (src/engine.js). Writes tests/results.json.
 import { writeFileSync, readFileSync } from "node:fs";
 import * as E from "../src/engine.js";
-import { CONFIG, SEASON, SEASON_HISTORY, PUBLIC_UI, PRIZE_COPY, toInstantMs, inHalfOpenWindow, seasonStatus, completedSeasons, cumulativeChampionship, treasuryBuyPoints, proposedPrizeGrowthUsd, freezeTreasuryBuyClaim, queueTreasuryBuyForNextSeason, seasonBuyPointsTotal, SIGNALS, HOW_TO_PLAY, REFERRAL_TIERS, referralL1Points, referralL2Points, referralTierHeadline, referralHowToCopy, referralPanelCopy, referralRulesLines, signalCredits, signalToTask } from "../src/config.js";
+import { CONFIG, SEASON, SEASON_HISTORY, PUBLIC_UI, PRIZE_COPY, toInstantMs, inHalfOpenWindow, seasonStatus, completedSeasons, cumulativeChampionship, championshipPointsForPlace, seasonChampionshipRows, hasRetainedSeasonResults, CHAMPIONSHIP_POINTS_TABLE, CHAMPIONSHIP_TABLE_COPY, CHAMPIONSHIP_RULES_COPY, treasuryBuyPoints, proposedPrizeGrowthUsd, freezeTreasuryBuyClaim, queueTreasuryBuyForNextSeason, seasonBuyPointsTotal, SIGNALS, HOW_TO_PLAY, REFERRAL_TIERS, referralL1Points, referralL2Points, referralTierHeadline, referralHowToCopy, referralPanelCopy, referralRulesLines, signalCredits, signalToTask } from "../src/config.js";
 import * as Ref from "../src/referral.js";
 import { transform } from "../tools/export-roster.mjs";
 import { makeAccounts, makeTasks } from "../sim/synth.js";
@@ -51,9 +51,9 @@ t("sample data: round 2 head starts = 25 (top5) / 15 (6-10) / 5 (11-20) from rou
   const c = E.championship(TR.races, T.tasks, R.accounts); const [r1, r2] = c.results.map(r => r.rows); ok(r1.every(x => x.headStart === 0));
   const own2 = new Set(r2.filter(x => x.own > 0).map(x => x.account)); for (const p of r1) eq(r2.find(x => x.account === p.account).headStart, own2.has(p.account) && p.own > 0 ? E.headStart(p.rank) : 0, p.account);
   eq(E.headStart(r1[2].rank), 25, "rank 3 non-zero"); if (r1[10]) eq(E.headStart(r1[10].rank), 5, "rank 11 = +5"); if (r1[20]) eq(E.headStart(r1[20].rank), 0, "rank 21 = 0"); });
-t("F1 points top10 and championship sums", () => { const accounts = Array.from({ length: 12 }, (_, i) => acc("A" + String(i).padStart(2, "0")));
+t("championship points top10 table and round standings sums", () => { const accounts = Array.from({ length: 12 }, (_, i) => acc("A" + String(i).padStart(2, "0")));
   const tasks = accounts.map((a, i) => ({ account: a.account, type: "receipt_check", effort: 12 - i, date: "2026-10-02" }));
-  const c = E.championship([{ id: "R1", from: "2026-10-01", to: "2026-10-15" }], tasks, accounts); eq(c.results[0].rows.map(r => r.points), [25, 18, 15, 12, 10, 8, 6, 4, 2, 1, 0, 0]); eq(c.standings[0].points, 25); });
+  const c = E.championship([{ id: "R1", from: "2026-10-01", to: "2026-10-15" }], tasks, accounts); eq(c.results[0].rows.map(r => r.points), [25, 18, 15, 12, 10, 8, 6, 4, 2, 1, 0, 0]); eq(c.standings[0].points, 25); eq(CHAMPIONSHIP_POINTS_TABLE, [25, 18, 15, 12, 10, 8, 6, 4, 2, 1]); eq(championshipPointsForPlace(1), 25); eq(championshipPointsForPlace(10), 1); eq(championshipPointsForPlace(11), 0); eq(championshipPointsForPlace(0), 0); });
 t("treasury: cumulative raised ignores outflows; zero/negative => floor", () => { eq(E.cumulativeRaised([{ amountUsd: 100 }, { amountUsd: -50 }, { amountUsd: 0 }, { amountUsd: "NaN" }]), 100);
   eq(E.treasuryIndex(0), 100); eq(E.treasuryIndex(-1e9), 100); eq(E.treasuryIndex(1e6), 10100); eq(E.treasuryIndex(1e12), 100000); });
 t("treasury index monotonic non-decreasing", () => { let p = -1; for (let x = 0; x <= 2e7; x += 5e5) { const v = E.treasuryIndex(x); ok(v >= p); p = v; } });
@@ -234,21 +234,49 @@ t("season status boundaries + completed list only configured", () => {
   eq(completedSeasons(SEASON_HISTORY, toInstantMs("2026-12-21T12:00:00-05:00")).map(s => s.number), [1]);
   ok(SEASON_HISTORY.every(s => s.number === 1), "no invented future seasons in config");
 });
-t("cumulative championship: S1=20 skip S2 => 20; S3 adds; empty fixtures ignored; referral excluded", () => {
+t("cumulative championship: placement table, skip adds 0, stored seasonPoints ignored", () => {
   const hist = [
-    { number: 1, start: "2026-11-09T12:00:00-05:00", end: "2026-11-23T12:00:00-05:00", results: [{ account: "@a", handle: "a", score: 100, seasonPoints: 20 }] },
+    { number: 1, start: "2026-11-09T12:00:00-05:00", end: "2026-11-23T12:00:00-05:00", results: [{ account: "@a", handle: "a", score: 100, seasonPoints: 99 }, { account: "@b", handle: "b", score: 50, seasonPoints: 99 }] },
     { number: 2, start: "2026-12-07T12:00:00-05:00", end: "2026-12-21T12:00:00-05:00", results: null },
-    { number: 3, start: "2027-01-04T12:00:00-05:00", end: "2027-01-18T12:00:00-05:00", results: [{ account: "@a", handle: "a", score: 10, seasonPoints: 15 }, { account: "@c", handle: "c", score: 9, seasonPoints: 12 }] },
-    { number: 4, start: "2027-02-01T12:00:00-05:00", end: "2027-02-14T12:00:00-05:00", results: [{ account: "@z", handle: "z", score: 0, seasonPoints: 0 }] }
+    { number: 3, start: "2027-01-04T12:00:00-05:00", end: "2027-01-18T12:00:00-05:00", results: [{ account: "@a", handle: "a", score: 10, seasonPoints: 0 }, { account: "@c", handle: "c", score: 9, seasonPoints: 0 }] },
+    { number: 4, start: "2027-02-01T12:00:00-05:00", end: "2027-02-14T12:00:00-05:00", results: [{ account: "@z", handle: "z", score: 0, seasonPoints: 25 }] }
   ];
+  eq(hasRetainedSeasonResults(hist[0].results), true);
+  eq(hasRetainedSeasonResults(hist[3].results), false);
   const mid = toInstantMs("2026-12-22T12:00:00-05:00");
-  eq(cumulativeChampionship(hist, mid).map(r => [r.account, r.points]), [["@a", 20]]);
+  // S1: @a 1st => 25, @b 2nd => 18. S2 skipped (null) adds 0. Stored seasonPoints 99 must not be used.
+  eq(cumulativeChampionship(hist, mid).map(r => [r.account, r.points]), [["@a", 25], ["@b", 18]]);
   const late = toInstantMs("2027-02-15T12:00:00-05:00");
   const stand = cumulativeChampionship(hist, late);
-  eq(stand.find(r => r.account === "@a").points, 35);
-  eq(stand.find(r => r.account === "@c").points, 12);
-  ok(!stand.find(r => r.account === "@z"), "all-zero season ignored");
+  eq(stand.find(r => r.account === "@a").points, 50, "25 from S1 + 25 from S3 first place");
+  eq(stand.find(r => r.account === "@b").points, 18, "S2 skip adds 0; did not play S3");
+  eq(stand.find(r => r.account === "@c").points, 18, "S3 second place");
+  ok(!stand.find(r => r.account === "@z"), "all-zero season ignored even if stored seasonPoints is 25");
   ok(!stand.some(r => r.referralCredits), "no referral field");
+  const twelve = Array.from({ length: 12 }, (_, i) => ({ account: "@p" + i, handle: "p" + i, score: 12 - i }));
+  const rows = seasonChampionshipRows(twelve);
+  eq(rows.map(r => r.championshipPoints), [25, 18, 15, 12, 10, 8, 6, 4, 2, 1, 0, 0]);
+  eq(rows[10].rank, 11);
+  eq(rows[11].championshipPoints, 0);
+});
+t("public copy has no visible F1 or Formula 1 and publishes the championship table", () => {
+  const files = ["../index.html", "../README.md", "../src/config.js", "../src/engine.js", "../src/referral.js", "../src/signals-ui.js", "../src/claims-client.js", "../review.html", "../assumptions.json"];
+  const banned = /\bF1\b|F1-style|Formula\s*1|Formula-style/i;
+  for (const f of files) {
+    const text = readFileSync(new URL(f, import.meta.url), "utf8");
+    ok(!banned.test(text), f + " still has a visible F1 / Formula 1 string");
+  }
+  const h = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  ok(h.includes("${esc(CHAMPIONSHIP_RULES_COPY)}"), "How to Play / Championship copy not wired");
+  eq((h.match(/play-champ/g) || []).length, 2, "table copy should appear in How to Play and the Championship tab");
+  ok(h.includes("Championship · cumulative championship points"));
+  ok(h.includes("championship pts"));
+  ok(CHAMPIONSHIP_RULES_COPY.includes(CHAMPIONSHIP_TABLE_COPY));
+  ok(/11th and below receive 0/.test(CHAMPIONSHIP_TABLE_COPY));
+  ok(/Championship prize: TBD/.test(CHAMPIONSHIP_RULES_COPY));
+  ok(/provisional/.test(CHAMPIONSHIP_RULES_COPY));
+  ok(/separate ranking by season points/.test(CHAMPIONSHIP_RULES_COPY));
+  eq(PUBLIC_UI.showAirdropConversion, false);
 });
 t("index Results + Championship tabs; Treasury branch unchanged", () => {
   const h = readFileSync(new URL("../index.html", import.meta.url), "utf8");
@@ -256,6 +284,8 @@ t("index Results + Championship tabs; Treasury branch unchanged", () => {
   ok(/not_launched/.test(h) && /results appear after it closes/.test(h) && !/in progress — not final winners/.test(h));
   ok(/const cum = E\.cumulativeRaised\(tre\.inflows\)/.test(h));
   ok(/data-t="treasury"/.test(h));
+  ok(/CHAMPIONSHIP_RULES_COPY/.test(h) && /hasRetainedSeasonResults/.test(h));
+  ok(!/F1-style/.test(h) && !/cumulative season points/.test(h));
 });
 
 t("PUBLIC_UI: not-live features gated off; PRIZE_COPY exact; LAUNCHED requires real data", () => {

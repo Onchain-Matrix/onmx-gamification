@@ -214,12 +214,12 @@ label.inl{display:inline-flex;gap:8px;align-items:center;text-transform:none;let
 </div>
 </div>
 <script type="module">
-const ASSET_V = "20261129-aireview1";
+const ASSET_V = "20261130-k1champ1";
 const ASSET_BASE = "/onmx-gamification/";
 async function __onmxMain() {
 try {
 const E = await import(ASSET_BASE + "src/engine.js?v=" + ASSET_V);
-const { CONFIG, SEASON, SEASON_HISTORY, PUBLIC_UI, PRIZE_COPY, SIGNALS, HOW_TO_PLAY, REFERRAL_POLICY, referralTierHeadline, referralTierRangeLabel, referralHowToCopy, referralRulesLines, toInstantMs, seasonStatus, completedSeasons, cumulativeChampionship, treasuryBuyPoints, proposedPrizeGrowthUsd } = await import(ASSET_BASE + "src/config.js?v=" + ASSET_V);
+const { CONFIG, SEASON, SEASON_HISTORY, PUBLIC_UI, PRIZE_COPY, SIGNALS, HOW_TO_PLAY, REFERRAL_POLICY, referralTierHeadline, referralTierRangeLabel, referralHowToCopy, referralRulesLines, toInstantMs, seasonStatus, completedSeasons, cumulativeChampionship, hasRetainedSeasonResults, CHAMPIONSHIP_RULES_COPY, treasuryBuyPoints, proposedPrizeGrowthUsd } = await import(ASSET_BASE + "src/config.js?v=" + ASSET_V);
 const R = await import(ASSET_BASE + "src/referral.js?v=" + ASSET_V);
 const CURRENT_SEASON = SEASON.number;
 const LIFETIME_START = SEASON.lifetimeStart;
@@ -321,6 +321,7 @@ document.getElementById("howBody").innerHTML = `
 <p class="note">Do contribution and verification work to earn <b>points</b>. Points convert to Credits at the end of each season. No wallet needed to play Season 1. Before rewards are paid, you'll link your X account and wallet.</p>
 <div class="play-tiles">${typeTiles}${bonusTile}${invite}</div>
 <p class="note play-prize"><b>${esc(PRIZE_COPY)}</b> Paid at the end of Season 1.</p>
+<p class="note play-champ">${esc(CHAMPIONSHIP_RULES_COPY)}</p>
 <p class="note play-units">Points convert to Credits at the end of each season.</p>
 ${UI.showAirdropConversion ? `<p class="note"><b>Two rewards:</b> (1) ${esc(PRIZE_COPY)} (2) Credits earned during the campaign convert into airdrops. The conversion rate will be announced after Season 1 closes, once season performance is reviewed.</p>` : ""}
 <p class="note">Each round, placement gives a <b>points</b> head start for the <b>next round only</b> (never stacks, none in the first round, needs your own work that round):</p>
@@ -469,7 +470,7 @@ function render() {
         // Not launched / upcoming / active: no final results — never show fixture rows here.
         rows = [];
         banner = `<p class="note"><b>${st === "not_launched" ? `Season ${s.number} hasn't launched yet.` : `Season ${s.number} hasn't closed yet.`}</b> ${st === "not_launched" && s.number === CURRENT_SEASON ? esc(windowCopy("It")) + " Final results appear here after it closes." : "Final results appear here after the season closes."}</p>`;
-      } else if (Array.isArray(s.results) && s.results.some(r => (Number(r.seasonPoints)||0) > 0)) {
+      } else if (hasRetainedSeasonResults(s.results)) {
         rows = [...s.results].sort((a,b) => (b.score-a.score) || String(a.account).localeCompare(b.account)).slice(0, BOARD_SHOWN)
           .map((r,i) => ({ ...r, rank: i+1 }));
         banner = `<p class="note">Retained Season ${s.number} results (static snapshot).</p>`;
@@ -492,9 +493,9 @@ function render() {
     const pages = Math.max(1, Math.ceil(Math.max(standings.length, 1) / PAGE_SIZE));
     boardPage = Math.min(boardPage, pages - 1);
     const slice = standings.slice(boardPage * PAGE_SIZE, (boardPage + 1) * PAGE_SIZE);
-    out.innerHTML = `<section class="card"><div class="board-head"><h3 style="margin:0">Championship · cumulative season points</h3>${standings.length?pagerHtml(boardPage, pages, "champ"):""}</div>
-      <p class="note">Championship points add up across completed seasons (F1-style points per season, separate from Credits). Skipping a season adds 0; totals carry forward.</p>
-      ${standings.length ? slice.map((s,i) => { const gi=boardPage*PAGE_SIZE+i; return `<div class="row${pc(gi)}"><div class="rk">${s.rank}</div><div class="who">${who({ handle: s.handle, account: s.account })}</div><div class="pts"><span class="n">${fmt(s.points)}</span>&nbsp;<span class="unit">cum. season pts</span></div></div>`; }).join("") + pagerHtml(boardPage, pages, "champ-bottom")
+    out.innerHTML = `<section class="card"><div class="board-head"><h3 style="margin:0">Championship · cumulative championship points</h3>${standings.length?pagerHtml(boardPage, pages, "champ"):""}</div>
+      <p class="note play-champ">${esc(CHAMPIONSHIP_RULES_COPY)}</p>
+      ${standings.length ? slice.map((s,i) => { const gi=boardPage*PAGE_SIZE+i; return `<div class="row${pc(gi)}"><div class="rk">${s.rank}</div><div class="who">${who({ handle: s.handle, account: s.account })}</div><div class="pts"><span class="n">${fmt(s.points)}</span>&nbsp;<span class="unit">championship pts</span></div></div>`; }).join("") + pagerHtml(boardPage, pages, "champ-bottom")
         : `<p class="note">No championship standings yet. ${esc(SEASON_WINDOW_COPY)} Standings appear after a season closes with real results.</p>`}
       </section>`;
     if (standings.length) bindPager(out);
