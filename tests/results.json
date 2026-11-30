@@ -159,7 +159,7 @@
    "pass": true
   },
   {
-   "name": "SEASON config: prize $600 paid in BNB, 300/200/100; Nov 30 12:00 PM ET–Dec 21 12:00 PM ET; tasks drive TASK_WEIGHTS; offsets -05:00",
+   "name": "SEASON config: prize $600 paid in BNB, 300/200/100; Dec 2 12:00 PM ET–Dec 23 12:00 PM ET; tasks drive TASK_WEIGHTS; offsets -05:00",
    "pass": true
   },
   {
@@ -243,7 +243,7 @@
    "pass": true
   },
   {
-   "name": "season dates: Nov 30 12:00 PM ET → Dec 21 12:00 PM ET; no leftover Nov 25 / Dec 16 / 6:00 PM in page copy",
+   "name": "season dates: Dec 2 12:00 PM ET → Dec 23 12:00 PM ET; no leftover Nov 30 / Dec 21 / Monday in page copy",
    "pass": true
   },
   {
