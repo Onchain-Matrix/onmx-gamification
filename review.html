@@ -42,12 +42,16 @@ button.ghost{background:transparent;border:1px solid var(--line)}button.danger{b
 <script type="module">
 const API = "https://onmx-gamification-claims.onmx.workers.dev";
 const KEY = "onmx_admin_token";
-const REVIEW_V = "20261120-referee1";
+const REVIEW_V = "20261130-pointstasks1";
 const TIER_LABEL = { accepted: "Accepted", strong: "Strong", outstanding: "Outstanding" };
-const BASE = { reply: 5, quote: 4, connect: 6, discover: 6, standalone: 2 };
-const MULT = { accepted: 1, strong: 2, outstanding: 4 };
-const BONUS = { kolReplied: 5, kolFollowed: 3, directInterest: 5, introduction: 15 };
-const BONUS_LABEL = { kolReplied: "Target account replied", kolFollowed: "Target followed @Onchain_Matrix", directInterest: "Someone asked about ONMX / DM", introduction: "Introduction / partnership lead" };
+// points-tasks-v1 (mirrors worker/src/signals/policy.js): flat points per approved claim; tiers are quality labels only.
+const BASE = { reply: 10, thread: 50 };
+const LEGACY = { base: { quote: 4, connect: 6, discover: 6, standalone: 2 }, mult: { accepted: 1, strong: 2, outstanding: 4 },
+  bonus: { kolReplied: 5, kolFollowed: 3, directInterest: 5, introduction: 15 } };
+const MULT = { accepted: 1, strong: 1, outstanding: 1 };
+const BONUS = { targetEngaged: 25 }; // replies only
+const BONUS_LABEL = { targetEngaged: "Target account replied to or quoted this reply", kolReplied: "Target account replied (legacy)", kolFollowed: "Target followed @Onchain_Matrix (legacy)", directInterest: "Someone asked about ONMX / DM (legacy)", introduction: "Introduction / partnership lead (legacy)" };
+const bonusTable = type => LEGACY.base[type] ? LEGACY.bonus : (type === "reply" ? BONUS : {});
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const xLink = u => (typeof u === "string" && /^https:\/\/x\.com\/[A-Za-z0-9_]{1,15}(\/status\/\d+)?$/.test(u)) ? `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer nofollow">${esc(u.replace("https://", ""))}</a>` : "—";
 let tok = sessionStorage.getItem(KEY) || "";
@@ -67,7 +71,11 @@ async function unlock() {
   $("#who").textContent = "Unlocked · Signals open: " + (r.json.signals.open ? "yes" : "no (preview only)") + " · AI review: " + mode + " (auto-approve off)";
   $("#ctl").hidden = false; load();
 }
-function credits(type, tier, o) { let b = 0; for (const k in BONUS) if (o[k]) b += BONUS[k]; return (BASE[type] || 0) * (MULT[tier] || 0) + Math.min(25, b); }
+function credits(type, tier, o) {
+  const T = bonusTable(type); let b = 0; for (const k in T) if (o[k]) b += T[k];
+  const base = BASE[type] ? BASE[type] * (MULT[tier] || 0) : (LEGACY.base[type] || 0) * (LEGACY.mult[tier] || 0);
+  return base + Math.min(25, b);
+}
 function scoreBox(s) {
   const sc = s.score;
   if (!sc) return `<div class="scorebox" data-score="none">No Referee score yet</div>`;
@@ -98,7 +106,7 @@ function card(s) {
     s.score && s.score.wouldAutoApprove ? `<span class="flag auto">would auto-approve</span>` : "",
     s.score && !s.score.wouldAutoApprove && (s.score.status === "scored" || s.score.status === "prescreen_reject") ? `<span class="flag queue">review queue</span>` : ""].join("");
   const o = s.outcomes || {};
-  const outcomeInputs = `<div class="grid">${Object.keys(BONUS).map(k => `<label class="mute"><input type="checkbox" data-o="${k}" ${o[k] ? "checked" : ""}> ${BONUS_LABEL[k]} (+${BONUS[k]})</label>`).join("")}
+  const outcomeInputs = `<div class="grid">${Object.entries(bonusTable(s.type)).map(([k, v]) => `<label class="mute"><input type="checkbox" data-o="${k}" ${o[k] ? "checked" : ""}> ${BONUS_LABEL[k]} (+${v})</label>`).join("")}
     <label class="mute">Impressions <input data-m="impressions" type="number" min="0" value="${o.impressions ?? ""}" style="width:100%"></label>
     <label class="mute">Replies generated <input data-m="repliesGenerated" type="number" min="0" value="${o.repliesGenerated ?? ""}" style="width:100%"></label>
     <label class="mute">Likes <input data-m="likes" type="number" min="0" value="${o.likes ?? ""}" style="width:100%"></label></div>
@@ -113,7 +121,8 @@ function card(s) {
     <div class="row"><h2>${esc(s.handle)} · ${esc(s.type)} · ${esc(s.topic)}</h2><span class="mute">${esc(s.submittedAt)}</span>
       <span class="flag">${esc(s.status)}${s.status === "approved" ? " · " + esc(s.tier) + " · " + s.credits + " points" : ""}</span>${flags}</div>
     <div class="mute">Signal: ${xLink(s.signalUrl)} · Target: ${xLink(s.targetUrl)} ${s.targetHandle ? "(" + esc(s.targetHandle) + ")" : ""} · ONMX mentioned: ${s.onmxMentioned ? "yes" : "no"}</div>
-    <div class="why">${esc(s.why)}</div>${scoreBox(s)}${s.rejectReason ? `<div class="mute">Reason: ${esc(s.rejectReason)}</div>` : ""}${actions}</div>`;
+    <div class="why">${esc(s.why)}</div>
+    <div class="mute" data-checklist>Check before approving: ${s.type === "thread" ? "replies come from distinct accounts" : "target has 10,000+ followers, is 3+ months old and relevant to crypto, web3 or ONMX; one claim per target account per day"} · no near-duplicates · fake-account check.</div>${scoreBox(s)}${s.rejectReason ? `<div class="mute">Reason: ${esc(s.rejectReason)}</div>` : ""}${actions}</div>`;
 }
 function readOutcomes(el) {
   const o = {}; el.querySelectorAll("[data-o]").forEach(i => o[i.dataset.o] = i.checked);

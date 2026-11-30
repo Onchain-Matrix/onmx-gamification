@@ -2,7 +2,8 @@ import { env, createExecutionContext, waitOnExecutionContext } from "cloudflare:
 import { describe, it, expect, beforeAll, afterEach } from "vitest";
 import { createWorker } from "../src/index.js";
 import { applyMigrations } from "./apply-migrations.js";
-import { validateSubmission, parseStatusUrl, signalBaseCredits, signalBonusCredits, SIGNAL_POLICY, REFERRAL_POLICY, referralL1Points, referralL2Points, capReferralGrant, currentTimeMs, isSeasonStarted, seasonStartMs, seasonEndMs, POLICY, toInstantMs } from "../src/signals/policy.js";
+import { POINTS_TASKS_POLICY, validateSubmission, parseStatusUrl, signalBaseCredits, signalBonusCredits, SIGNAL_POLICY, REFERRAL_POLICY, referralL1Points, referralL2Points, capReferralGrant, currentTimeMs, isSeasonStarted, seasonStartMs, seasonEndMs, POLICY, toInstantMs } from "../src/signals/policy.js";
+import { depositPoints } from "../../src/points-tasks.js";
 import { grantReferralShares } from "../src/signals/handlers.js";
 
 
@@ -41,7 +42,7 @@ async function register(handle, ref, extra = {}) {
 async function submit(key, handle, over = {}) {
   return call("/v1/signals", { method: "POST", headers: { ...preview, "X-Player-Key": key }, body: {
     type: "reply", topic: "rwa", why: "Thread on RWA allocation; added a treasury allocation question.",
-    signalUrl: `https://x.com/${handle}/status/${sid()}`, targetUrl: `https://x.com/BNBCHAIN/status/${sid()}`, onmxMentioned: true, ...over } });
+    signalUrl: `https://x.com/${handle}/status/${sid()}`, targetUrl: `https://x.com/target_${seq + 1}/status/${sid()}`, onmxMentioned: true, ...over } });
 }
 async function approve(id, tier = "accepted", outcomes = {}) {
   return call(`/v1/admin/signals/${id}/approve`, { method: "POST", headers: admin, body: { tier, outcomes } });
@@ -53,13 +54,25 @@ async function ledger(playerId) {
 beforeAll(async () => { await applyMigrations(env.DB); });
 
 describe("signals policy (pure)", () => {
-  it("credit table: type x tier, outcome bonus capped, unknown = 0", () => {
-    expect(signalBaseCredits("reply", "accepted")).toBe(5);
-    expect(signalBaseCredits("reply", "outstanding")).toBe(20);
+  it("points-tasks-v1 table: reply 10, thread 50 flat at every tier; +25 target engagement on replies only; legacy rows keep v1; unknown = 0", () => {
+    expect(SIGNAL_POLICY.version).toBe("signals-policy-v2");
+    expect(SIGNAL_POLICY.types).toEqual(["reply", "thread"]);
+    for (const t of ["accepted", "strong", "outstanding"]) {
+      expect(signalBaseCredits("reply", t)).toBe(10);
+      expect(signalBaseCredits("thread", t)).toBe(50);
+    }
+    expect(signalBaseCredits("reply", "nope")).toBe(0);
+    expect(signalBaseCredits("notifications", "accepted")).toBe(0);
+    expect(signalBaseCredits("follow", "accepted")).toBe(0);
+    expect(signalBonusCredits({ targetEngaged: true }, "reply")).toBe(25);
+    expect(signalBonusCredits({ targetEngaged: true })).toBe(25); // type defaults to reply
+    expect(signalBonusCredits({ targetEngaged: true }, "thread")).toBe(0);
+    expect(signalBonusCredits({ targetEngaged: "yes" }, "reply")).toBe(0);
+    expect(signalBonusCredits({ kolReplied: true, introduction: true }, "reply")).toBe(0); // v1 flags don't pay on v2 rows
+    // legacy v1 rows submitted before a cutover keep the v1 table
     expect(signalBaseCredits("standalone", "strong")).toBe(4);
-    expect(signalBaseCredits("connect", "nope")).toBe(0);
-    expect(signalBonusCredits({ kolReplied: true, kolFollowed: true, directInterest: true, introduction: true })).toBe(SIGNAL_POLICY.bonusCapPerSignal);
-    expect(signalBonusCredits({ kolReplied: "yes" })).toBe(0);
+    expect(signalBaseCredits("connect", "outstanding")).toBe(24);
+    expect(signalBonusCredits({ kolReplied: true, kolFollowed: true, directInterest: true, introduction: true }, "quote")).toBe(25);
     expect(REFERRAL_POLICY.version).toBe("referral-pct-v1");
     expect(REFERRAL_POLICY.welcomeCredits).toBe(0);
     expect(REFERRAL_POLICY.capPointsPerSeason).toBe(250000);
@@ -99,7 +112,12 @@ describe("signals policy (pure)", () => {
     expect(validateSubmission({ ...base, signalUrl: "https://x.com/alice/status/111111" }, "alice").error).toBe("target_required");
     expect(validateSubmission({ ...base, why: "short", signalUrl: "https://x.com/alice/status/111111", targetUrl: "https://x.com/cz/status/2222222" }, "alice").error).toBe("invalid_why");
     expect(validateSubmission({ ...base, type: "zealy" }, "alice").error).toBe("invalid_type");
-    expect(validateSubmission({ ...base, type: "discover", targetUrl: "https://x.com/OndoFinance" }, "alice").ok).toBe(true);
+    // v2: legacy types can no longer be submitted; a thread needs no target; a reply target must be a post
+    expect(validateSubmission({ ...base, type: "discover", targetUrl: "https://x.com/OndoFinance" }, "alice").error).toBe("invalid_type");
+    expect(validateSubmission({ ...base, type: "quote", signalUrl: "https://x.com/alice/status/111111", targetUrl: "https://x.com/cz/status/2222222" }, "alice").error).toBe("invalid_type");
+    expect(validateSubmission({ ...base, type: "thread", signalUrl: "https://x.com/alice/status/111111" }, "alice").ok).toBe(true);
+    expect(validateSubmission({ ...base, type: "thread", signalUrl: "https://x.com/bob/status/111111" }, "alice").error).toBe("signal_not_by_player");
+    expect(validateSubmission({ ...base, type: "thread" }, "alice").error).toBe("invalid_signal_url");
     expect(validateSubmission({ ...base, type: "reply", signalUrl: "https://x.com/alice/status/111111", targetUrl: "https://x.com/OndoFinance" }, "alice").error).toBe("invalid_target_url");
   });
 });
@@ -135,12 +153,17 @@ describe("signals API", () => {
     expect((await ledger(reg.json.playerId)).length).toBe(0);
 
     const row = await env.DB.prepare(`SELECT signal_url, target_url FROM signals WHERE id = ?`).bind(s1.json.id).first();
-    const dup = await call("/v1/signals", { method: "POST", headers: { ...preview, "X-Player-Key": key }, body: { type: "quote", topic: "rwa", why: "Same post resubmitted as quote.", signalUrl: row.signal_url.replace("x.com", "twitter.com"), targetUrl: `https://x.com/OndoFinance/status/${sid()}` } });
+    const dup = await call("/v1/signals", { method: "POST", headers: { ...preview, "X-Player-Key": key }, body: { type: "thread", topic: "rwa", why: "Same post resubmitted as a thread.", signalUrl: row.signal_url.replace("x.com", "twitter.com"), targetUrl: `https://x.com/OndoFinance/status/${sid()}` } });
     expect(dup.status).toBe(409);
     expect(dup.json.error).toBe("duplicate_signal");
     const dupT = await submit(key, "alice_sig", { targetUrl: row.target_url });
     expect(dupT.status).toBe(409);
     expect(dupT.json.error).toBe("duplicate_target");
+
+    // one claim per target ACCOUNT per day (different post, same account)
+    const sameAcct = await submit(key, "alice_sig", { targetUrl: row.target_url.replace(/status\/\d+/, "status/" + sid()) });
+    expect(sameAcct.status).toBe(409);
+    expect(sameAcct.json.error).toBe("target_daily_limit");
 
     for (let i = 0; i < 4; i++) expect((await submit(key, "alice_sig")).status).toBe(200);
     const sixth = await submit(key, "alice_sig");
@@ -151,11 +174,12 @@ describe("signals API", () => {
     expect(noKey.status).toBe(401);
   });
 
-  it("admin auth required; approve grants labeled Credits by tier + outcome bonus; reject with reason grants 0", async () => {
+  it("admin auth required; approve grants flat points + target engagement bonus; reject with reason grants 0", async () => {
     const reg = await register("bob_sig");
     const key = reg.json.playerKey;
     const a = await submit(key, "bob_sig");
-    const b = await submit(key, "bob_sig", { type: "quote" });
+    const b = await submit(key, "bob_sig", { type: "thread", targetUrl: "" });
+    const c = await submit(key, "bob_sig", { type: "thread", targetUrl: "" });
     expect((await call("/v1/admin/signals")).status).toBe(401);
     expect((await call(`/v1/admin/signals/${a.json.id}/approve`, { method: "POST", headers: { Authorization: "Bearer nope" }, body: { tier: "strong" } })).status).toBe(401);
 
@@ -163,30 +187,37 @@ describe("signals API", () => {
     expect(list.status).toBe(200);
     expect(list.json.signals.some((s) => s.id === a.json.id && s.handle === "@bob_sig")).toBe(true);
 
-    const ap = await approve(a.json.id, "strong", { kolReplied: true, impressions: 1200, repliesGenerated: 4, likes: 9 });
+    const ap = await approve(a.json.id, "strong", { targetEngaged: true, impressions: 1200, repliesGenerated: 4, likes: 9 });
     expect(ap.status).toBe(200);
-    expect(ap.json.baseCredits).toBe(10);
-    expect(ap.json.bonusCredits).toBe(5);
+    expect(ap.json.baseCredits).toBe(10); // strong no longer multiplies
+    expect(ap.json.bonusCredits).toBe(25);
     expect((await approve(a.json.id, "strong")).status).toBe(409); // idempotent: no double grant
 
     expect((await call(`/v1/admin/signals/${b.json.id}/reject`, { method: "POST", headers: admin, body: {} })).status).toBe(400);
     const rj = await call(`/v1/admin/signals/${b.json.id}/reject`, { method: "POST", headers: admin, body: { reason: "Generic mention, no contribution" } });
     expect(rj.status).toBe(200);
 
+    const apc = await approve(c.json.id, "accepted", { targetEngaged: true });
+    expect(apc.json.baseCredits).toBe(50);
+    expect(apc.json.bonusCredits).toBe(0); // engagement bonus is for replies only
+
     const l = await ledger(reg.json.playerId);
-    expect(l.map((x) => [x.kind, x.credits])).toEqual([["signal", 10], ["signal_bonus", 5]]);
+    expect(l.map((x) => [x.kind, x.credits]).sort()).toEqual([["signal", 10], ["signal", 50], ["signal_bonus", 25]]);
     expect(l[0].label).toContain("Matrix Signal");
     const me = await call("/v1/signals/me", { headers: { ...preview, "X-Player-Key": key } });
-    expect(me.json.credits.seasonSignal).toBe(15);
+    expect(me.json.credits.seasonSignal).toBe(85);
     expect(me.json.signals.find((s) => s.id === b.json.id).rejectReason).toContain("Generic");
 
     const out = await call(`/v1/admin/signals/${a.json.id}/outcomes`, { method: "POST", headers: admin, body: { outcomes: { kolReplied: true, introduction: true } } });
-    expect(out.json.bonusCredits).toBe(20);
+    expect(out.json.bonusCredits).toBe(0); // v1 flags pay nothing on a v2 reply
+    const out2 = await call(`/v1/admin/signals/${a.json.id}/outcomes`, { method: "POST", headers: admin, body: { outcomes: { targetEngaged: true } } });
+    expect(out2.json.bonusCredits).toBe(25);
     const csv = await call("/v1/admin/signals.csv", { headers: admin });
     expect(csv.status).toBe(200);
     const head = csv.text.split("\r\n")[0];
-    expect(head).toBe("Date,Contributor,X Handle,Target Account,Target Post URL,Signal URL,Signal Type,Topic,ONMX Mentioned?,Why Relevant,Quality,Impressions,Replies Generated,Likes,KOL Replied?,KOL Followed?,Outcome / Notes,Reward Status");
-    expect(csv.text).toContain("Approved: 30 Credits");
+    expect(head).toBe("Date,Contributor,X Handle,Target Account,Target Post URL,Signal URL,Signal Type,Topic,ONMX Mentioned?,Why Relevant,Quality,Impressions,Replies Generated,Likes,Target Replied/Quoted?,KOL Followed? (legacy),Outcome / Notes,Reward Status");
+    expect(csv.text).toContain("Approved: 35 points");
+    expect(csv.text).toContain("Qualifying thread");
     expect(csv.text).toContain("Rejected: Generic mention");
   });
 
@@ -211,37 +242,37 @@ describe("signals API", () => {
     await call(`/v1/admin/signals/${n1.json.id}/reject`, { method: "POST", headers: admin, body: { reason: "spam reply" } });
     expect((await ledger(mid.json.playerId)).length).toBe(0);
 
-    // mid's own approved reply (5 points) → top earns 5% = 0.25 (mid has no level-2 above top)
+    // mid's own approved reply (10 points) → top earns 5% = 0.5 (mid has no level-2 above top)
     const apm = await approve(m1.json.id);
-    expect(apm.json.referral.grants).toEqual([{ kind: "referral_l1", credits: 0.25, share: 0.25, capped: false }]);
-    expect((await ledger(top.json.playerId)).find((x) => x.kind === "referral_l1").credits).toBe(0.25);
+    expect(apm.json.referral.grants).toEqual([{ kind: "referral_l1", credits: 0.5, share: 0.5, capped: false }]);
+    expect((await ledger(top.json.playerId)).find((x) => x.kind === "referral_l1").credits).toBe(0.5);
 
-    // ref_new's reply + KOL replied bonus = 10 points → mid 5% = 0.5, top 2.5% = 0.25
-    const ap = await approve(n2.json.id, "accepted", { kolReplied: true });
+    // ref_new's reply + target engagement bonus = 35 points → mid 5% = 1.75, top 2.5% = 0.875
+    const ap = await approve(n2.json.id, "accepted", { targetEngaged: true });
     expect(ap.json.referral.status).toBe("granted");
     expect(ap.json.referral.grants).toEqual([
-      { kind: "referral_l1", credits: 0.5, share: 0.5, capped: false },
-      { kind: "referral_l2", credits: 0.25, share: 0.25, capped: false },
+      { kind: "referral_l1", credits: 1.75, share: 1.75, capped: false },
+      { kind: "referral_l2", credits: 0.875, share: 0.875, capped: false },
     ]);
     let lt = await ledger(top.json.playerId);
-    expect(lt.filter((x) => x.kind === "referral_l2").map((x) => x.credits)).toEqual([0.25]);
+    expect(lt.filter((x) => x.kind === "referral_l2").map((x) => x.credits)).toEqual([0.875]);
     meMid = await call("/v1/signals/me", { headers: { ...preview, "X-Player-Key": mid.json.playerKey } });
     expect(meMid.json.referrals.qualified).toBe(1);
     expect(meMid.json.referrals.pending).toBe(0);
-    expect(meMid.json.referrals.l1Credits).toBe(0.5);
-    expect(meMid.json.referrals.seasonPoints).toBe(0.5);
+    expect(meMid.json.referrals.l1Credits).toBe(1.75);
+    expect(meMid.json.referrals.seasonPoints).toBe(1.75);
 
     // every later approval pays again (not just the first)
     const n3 = await submit(new1.json.playerKey, "ref_new");
-    const ap3 = await approve(n3.json.id, "strong"); // 10 points
+    const ap3 = await approve(n3.json.id, "strong"); // 10 points (tiers are flat)
     expect(ap3.json.referral.grants.map((g) => g.credits)).toEqual([0.5, 0.25]);
-    expect((await ledger(mid.json.playerId)).filter((x) => x.kind === "referral_l1").map((x) => x.credits).sort()).toEqual([0.5, 0.5]);
+    expect((await ledger(mid.json.playerId)).filter((x) => x.kind === "referral_l1").map((x) => x.credits).sort()).toEqual([0.5, 1.75]);
 
-    // outcome update recomputes the shares for that signal (bonus removed → 5 points → 0.25 / 0.125)
+    // outcome update recomputes the shares for that signal (bonus removed → 10 points → 0.5 / 0.25)
     const out = await call(`/v1/admin/signals/${n2.json.id}/outcomes`, { method: "POST", headers: admin, body: { outcomes: {} } });
-    expect(out.json.referral.grants.map((g) => g.credits)).toEqual([0.25, 0.125]);
+    expect(out.json.referral.grants.map((g) => g.credits)).toEqual([0.5, 0.25]);
     const rowsN2 = (await env.DB.prepare(`SELECT kind, credits FROM credit_ledger WHERE source_id = ? AND kind LIKE 'referral_%' ORDER BY kind`).bind(n2.json.id).all()).results;
-    expect(rowsN2).toEqual([{ kind: "referral_l1", credits: 0.25 }, { kind: "referral_l2", credits: 0.125 }]);
+    expect(rowsN2).toEqual([{ kind: "referral_l1", credits: 0.5 }, { kind: "referral_l2", credits: 0.25 }]);
 
     // revoke removes that signal's referral rows; referral stays qualified via the other approved signal
     const rv = await call(`/v1/admin/signals/${n2.json.id}/revoke`, { method: "POST", headers: admin, body: { reason: "found to be copy/paste" } });
@@ -279,11 +310,11 @@ describe("signals API", () => {
     await env.DB.prepare(`INSERT INTO credit_ledger (id, player_id, season, kind, credits, label, source_id, created_at) VALUES (?, ?, 1, 'referral_l1', ?, 'seed', 'seed-src-1', ?)`).bind("seedcap1", rid, 249999.9, now).run();
     const n = await register("cap_new", r.json.refCode);
     const s1 = await submit(n.json.playerKey, "cap_new");
-    const ap = await approve(s1.json.id); // 5 points → share 0.25, room 0.1
-    expect(ap.json.referral.grants).toEqual([{ kind: "referral_l1", credits: 0.1, share: 0.25, capped: true }]);
+    const ap = await approve(s1.json.id); // 10 points → share 0.5, room 0.1
+    expect(ap.json.referral.grants).toEqual([{ kind: "referral_l1", credits: 0.1, share: 0.5, capped: true }]);
     const s2 = await submit(n.json.playerKey, "cap_new");
     const ap2 = await approve(s2.json.id);
-    expect(ap2.json.referral.grants).toEqual([{ kind: "referral_l1", credits: 0, share: 0.25, capped: true }]);
+    expect(ap2.json.referral.grants).toEqual([{ kind: "referral_l1", credits: 0, share: 0.5, capped: true }]);
     const total = await env.DB.prepare(`SELECT SUM(credits) AS c, COUNT(*) AS n FROM credit_ledger WHERE player_id = ? AND kind LIKE 'referral_%'`).bind(rid).first();
     expect(total.n).toBe(2);
     expect(Math.round(total.c * 1e6) / 1e6).toBe(250000);
@@ -406,9 +437,9 @@ describe("launch date guard", () => {
     const ap = await call(`/v1/admin/signals/${s.json.id}/approve`, { method: "POST", headers: admin, body: { tier: "accepted" }, nowMs: START_MS });
     expect(ap.status).toBe(200);
     expect(ap.json.status).toBe("approved");
-    expect(ap.json.baseCredits).toBe(5);
+    expect(ap.json.baseCredits).toBe(10);
     const l = await ledger(r.json.playerId);
-    expect(l.map((x) => [x.kind, x.credits])).toEqual([["signal", 5]]);
+    expect(l.map((x) => [x.kind, x.credits])).toEqual([["signal", 10]]);
   });
 
   it("referral shares before the start give nothing (approve path and grantReferralShares itself), including L2", async () => {
@@ -443,17 +474,17 @@ describe("launch date guard", () => {
     clock.nowMs = START_MS;
     const r = await register("guard_bonus");
     const s = await submit(r.json.playerKey, "guard_bonus");
-    const ap = await approve(s.json.id, "accepted", { kolReplied: true });
+    const ap = await approve(s.json.id, "accepted", { targetEngaged: true });
     expect(ap.status).toBe(200);
-    expect(ap.json.bonusCredits).toBe(5);
+    expect(ap.json.bonusCredits).toBe(25);
     clock.nowMs = START_MS - 1;
-    const out = await call(`/v1/admin/signals/${s.json.id}/outcomes`, { method: "POST", headers: admin, body: { outcomes: { kolReplied: true, introduction: true } } });
+    const out = await call(`/v1/admin/signals/${s.json.id}/outcomes`, { method: "POST", headers: admin, body: { outcomes: { targetEngaged: false } } });
     expect(out.status).toBe(409);
     expect(out.json.error).toBe("season_not_started");
     const row = await env.DB.prepare(`SELECT bonus_credits FROM signals WHERE id = ?`).bind(s.json.id).first();
-    expect(row.bonus_credits).toBe(5);
+    expect(row.bonus_credits).toBe(25);
     const l = await ledger(r.json.playerId);
-    expect(l.filter((x) => x.kind === "signal_bonus").map((x) => x.credits)).toEqual([5]);
+    expect(l.filter((x) => x.kind === "signal_bonus").map((x) => x.credits)).toEqual([25]);
   });
 
   it("submissions and rejects stay allowed before the start", async () => {
@@ -478,7 +509,7 @@ describe("launch date guard", () => {
     // last millisecond of the season: approval still grants (incl. referral share)
     const last = await call(`/v1/admin/signals/${s1.json.id}/approve`, { method: "POST", headers: admin, body: { tier: "accepted" }, nowMs: END_MS - 1 });
     expect(last.status).toBe(200);
-    expect(last.json.referral.grants.map((g) => g.credits)).toEqual([0.25]);
+    expect(last.json.referral.grants.map((g) => g.credits)).toEqual([0.5]);
     clock.nowMs = END_MS;
     const ap = await approve(s2.json.id);
     expect(ap.status).toBe(409);
@@ -488,15 +519,62 @@ describe("launch date guard", () => {
     const sub = await submit(r.json.playerKey, "end_player");
     expect(sub.status).toBe(409);
     expect(sub.json.error).toBe("season_ended");
-    const out = await call(`/v1/admin/signals/${s1.json.id}/outcomes`, { method: "POST", headers: admin, body: { outcomes: { kolReplied: true } } });
+    const out = await call(`/v1/admin/signals/${s1.json.id}/outcomes`, { method: "POST", headers: admin, body: { outcomes: { targetEngaged: true } } });
     expect(out.status).toBe(409);
     expect(out.json.error).toBe("season_ended");
     const direct = await grantReferralShares(envAt(END_MS), r.json.playerId, s3.json.id, 1, 5, new Date(END_MS).toISOString());
     expect(direct).toEqual({ status: "season_ended", grants: [] });
-    expect((await ledger(r.json.playerId)).map((x) => [x.kind, x.credits])).toEqual([["signal", 5]]);
-    expect((await ledger(top.json.playerId)).map((x) => [x.kind, x.credits])).toEqual([["referral_l1", 0.25]]);
+    expect((await ledger(r.json.playerId)).map((x) => [x.kind, x.credits])).toEqual([["signal", 10]]);
+    expect((await ledger(top.json.playerId)).map((x) => [x.kind, x.credits])).toEqual([["referral_l1", 0.5]]);
     // rejects stay allowed after the end (they grant nothing)
     const rj = await call(`/v1/admin/signals/${s3.json.id}/reject`, { method: "POST", headers: admin, body: { reason: "season over" } });
     expect(rj.status).toBe(200);
+  });
+});
+
+describe("points-tasks-v1 (branch only; provisional)", () => {
+  it("shared task table: reply 10, engagement +25, thread 50, notifications 5 PENDING, deposit 5 × √USD capped at 250", () => {
+    expect(POINTS_TASKS_POLICY.version).toBe("points-tasks-v1");
+    expect(POINTS_TASKS_POLICY.claimPoints).toEqual({ reply: 10, thread: 50 });
+    expect(POINTS_TASKS_POLICY.targetEngagementBonus).toBe(25);
+    expect(POINTS_TASKS_POLICY.notificationsPoints).toBe(5);
+    expect(POINTS_TASKS_POLICY.notificationsStatus).toBe("pending");
+    expect(POINTS_TASKS_POLICY.deposit).toEqual({ coefficient: 5, capPointsPerSeason: 250, formulaVersion: "sqrt-v1" });
+    expect([1, 100, 2500, 3000].map((x) => depositPoints(x))).toEqual([5, 50, 250, 250]);
+    expect(SIGNAL_POLICY.maxClaimsPerTargetAccountPerDay).toBe(1);
+  });
+
+  it("thread claims need no target; notifications and legacy types are not submittable; reply target account limited per day", async () => {
+    const r = await register("pt_thread");
+    const key = r.json.playerKey;
+    const th = await submit(key, "pt_thread", { type: "thread", targetUrl: "" });
+    expect(th.status).toBe(200);
+    for (const type of ["notifications", "quote", "connect", "discover", "standalone"]) {
+      const x = await submit(key, "pt_thread", { type });
+      expect(x.status).toBe(400);
+      expect(x.json.error).toBe("invalid_type");
+    }
+    const a = await submit(key, "pt_thread", { targetUrl: `https://x.com/SameTarget/status/${sid()}` });
+    expect(a.status).toBe(200);
+    const b = await submit(key, "pt_thread", { targetUrl: `https://x.com/sametarget/status/${sid()}` });
+    expect(b.status).toBe(409);
+    expect(b.json.error).toBe("target_daily_limit");
+    // another player may still claim on that target account the same day
+    const o = await register("pt_other");
+    expect((await submit(o.json.playerKey, "pt_other", { targetUrl: `https://x.com/SameTarget/status/${sid()}` })).status).toBe(200);
+    const ap = await approve(th.json.id, "outstanding");
+    expect(ap.json.baseCredits).toBe(50);
+  });
+
+  it("a legacy v1 row still pending at cutover is approved with the v1 table (never zeroed)", async () => {
+    const r = await register("pt_legacy");
+    const id = ("a".repeat(32) + sid()).slice(-32).replace(/[^a-f0-9]/g, "a");
+    await env.DB.prepare(`INSERT INTO signals (id, player_id, season, signal_type, signal_url, signal_key, target_url, target_key, target_handle, topic, onmx_mentioned, why, status, submitted_at, submitted_day, preview)
+      VALUES (?, ?, 1, 'connect', ?, ?, NULL, NULL, NULL, 'rwa', 0, 'Legacy connect signal from v1.', 'pending', ?, ?, 0)`)
+      .bind(id, r.json.playerId, `https://x.com/pt_legacy/status/${sid()}`, sid(), new Date(START_MS).toISOString(), new Date(START_MS).toISOString().slice(0, 10)).run();
+    const ap = await approve(id, "strong", { introduction: true });
+    expect(ap.status).toBe(200);
+    expect(ap.json.baseCredits).toBe(12);
+    expect(ap.json.bonusCredits).toBe(15);
   });
 });

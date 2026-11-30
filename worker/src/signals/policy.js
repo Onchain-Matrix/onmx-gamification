@@ -1,4 +1,5 @@
 import { REFERRAL_POLICY as SHARED_REFERRAL_POLICY, referralL1Points, referralL2Points, capReferralGrant } from "../../../src/referral-tiers.js";
+import { POINTS_TASKS_POLICY } from "../../../src/points-tasks.js";
 import { POLICY, toInstantMs } from "../claims/policy.js";
 
 export { POLICY, toInstantMs };
@@ -11,32 +12,68 @@ export { POLICY, toInstantMs };
  */
 export const REFERRAL_POLICY = SHARED_REFERRAL_POLICY;
 export { referralL1Points, referralL2Points, capReferralGrant };
-export const SIGNAL_POLICY = Object.freeze({
-  version: "signals-policy-v1",
-  // Credits for an APPROVED signal at the "accepted" tier. strong = x2, outstanding = x4. Rejected / spam = 0.
-  baseCredits: Object.freeze({ reply: 5, quote: 4, connect: 6, discover: 6, standalone: 2 }),
+export { POINTS_TASKS_POLICY };
+
+/**
+ * points-tasks-v1 (PROVISIONAL, branch only — replaces signals-policy-v1 if the owner approves).
+ * Every value is in POINTS. One approved claim earns a FLAT value: reply 10, qualifying thread 50.
+ * Reviewer tiers stay as quality labels (and the Referee's suggestion) but no longer multiply points.
+ * Target engagement bonus: +25 on a reply when the target account replies to or quotes it (reviewer-confirmed).
+ * Legacy v1 types (quote / connect / discover / standalone) can no longer be submitted; rows already pending under
+ * v1 are still scored with the v1 table so a cutover never zeroes them (see LEGACY_V1).
+ */
+const LEGACY_V1 = Object.freeze({
+  basePoints: Object.freeze({ quote: 4, connect: 6, discover: 6, standalone: 2 }),
   tierMultiplier: Object.freeze({ accepted: 1, strong: 2, outstanding: 4 }),
-  // Outcome bonuses (reviewer-confirmed only), summed then capped per signal.
   outcomeBonus: Object.freeze({ kolReplied: 5, kolFollowed: 3, directInterest: 5, introduction: 15 }),
   bonusCapPerSignal: 25,
-  types: Object.freeze(["reply", "quote", "connect", "discover", "standalone"]),
+});
+export const SIGNAL_POLICY = Object.freeze({
+  version: "signals-policy-v2",
+  tasksVersion: POINTS_TASKS_POLICY.version,
+  // Points for ONE approved claim (flat). Column / key names keep "credits" for D1 compatibility; values are points.
+  basePoints: POINTS_TASKS_POLICY.claimPoints,
+  baseCredits: POINTS_TASKS_POLICY.claimPoints,
+  // Quality labels only (all × 1). Kept so the reviewer flow and Referee suggestions keep working.
+  tierMultiplier: Object.freeze({ accepted: 1, strong: 1, outstanding: 1 }),
+  outcomeBonus: Object.freeze({ targetEngaged: POINTS_TASKS_POLICY.targetEngagementBonus }),
+  bonusAppliesTo: POINTS_TASKS_POLICY.targetEngagementAppliesTo,
+  bonusCapPerSignal: POINTS_TASKS_POLICY.targetEngagementBonus,
+  types: Object.freeze(["reply", "thread"]),
+  legacyTypes: Object.freeze(Object.keys(LEGACY_V1.basePoints)),
+  legacy: LEGACY_V1,
   topics: Object.freeze(["rwa", "bnb", "treasury", "defi", "stablecoin", "credit", "macro", "tokenomics", "data", "other"]),
   maxSubmissionsPerDay: 5,     // per player, UTC day
   maxPendingTotal: 10,          // per player at any time
+  maxClaimsPerTargetAccountPerDay: POINTS_TASKS_POLICY.claimLimits.perTargetAccountPerDay,
   whyMin: 10,
   whyMax: 280,
 });
 
+/** Points for one approved claim. New types: flat (any valid tier). Legacy v1 types: v1 base × v1 tier. Unknown ⇒ 0. */
 export function signalBaseCredits(type, tier, p = SIGNAL_POLICY) {
-  const b = p.baseCredits[type];
-  const m = p.tierMultiplier[tier];
-  if (!b || !m) return 0;
-  return b * m;
+  if (!p.tierMultiplier[tier]) return 0;
+  const flat = p.basePoints[type];
+  if (flat) return flat * p.tierMultiplier[tier];
+  const lb = p.legacy && p.legacy.basePoints[type];
+  const lm = p.legacy && p.legacy.tierMultiplier[tier];
+  return lb && lm ? lb * lm : 0;
 }
 
-export function signalBonusCredits(outcomes = {}, p = SIGNAL_POLICY) {
+/**
+ * Outcome bonus points. New model: +25 only on a reply whose target replied to / quoted it (outcomes.targetEngaged === true).
+ * Legacy v1 types keep the v1 bonus table (capped at 25). type omitted ⇒ treated as a reply.
+ */
+export function signalBonusCredits(outcomes = {}, type = "reply", p = SIGNAL_POLICY) {
+  if (!outcomes) return 0;
+  if (p.legacy && p.legacy.basePoints[type]) {
+    let s = 0;
+    for (const [k, v] of Object.entries(p.legacy.outcomeBonus)) if (outcomes[k] === true) s += v;
+    return Math.min(s, p.legacy.bonusCapPerSignal);
+  }
+  if (!p.bonusAppliesTo.includes(type)) return 0;
   let s = 0;
-  for (const [k, v] of Object.entries(p.outcomeBonus)) if (outcomes && outcomes[k] === true) s += v;
+  for (const [k, v] of Object.entries(p.outcomeBonus)) if (outcomes[k] === true) s += v;
   return Math.min(s, p.bonusCapPerSignal);
 }
 
@@ -74,8 +111,8 @@ export function parseProfileUrl(raw) {
 
 /**
  * Validate a player submission. Returns { ok, value } or { ok:false, error }.
- * Rules: signal URL must be a status URL authored by the player's handle (except Discover, where it is optional).
- * Reply / Quote / Connect need a target status URL. Discover needs a target (status or profile). Standalone: target optional.
+ * points-tasks-v1: only "reply" and "thread" can be submitted. The signal URL must be a post by the player's own handle
+ * (X handle tied to the profile). A reply needs the target post URL; a thread is original, so its target is optional.
  */
 export function validateSubmission(body, playerHandle, p = SIGNAL_POLICY) {
   const type = String(body?.type || "").toLowerCase();
@@ -87,7 +124,7 @@ export function validateSubmission(body, playerHandle, p = SIGNAL_POLICY) {
 
   let signal = null;
   const rawSignal = String(body?.signalUrl ?? "").trim();
-  if (rawSignal || type !== "discover") {
+  if (rawSignal || type !== "discover") { // (discover is legacy; never reaches here under v2)
     signal = parseStatusUrl(rawSignal);
     if (!signal) return { ok: false, error: "invalid_signal_url" };
     if (signal.handle !== playerHandle) return { ok: false, error: "signal_not_by_player" };
@@ -98,16 +135,16 @@ export function validateSubmission(body, playerHandle, p = SIGNAL_POLICY) {
   if (rawTarget) {
     const st = parseStatusUrl(rawTarget);
     if (st) target = { key: st.statusId, url: st.url, handle: st.handle };
-    else if (type === "discover" || type === "standalone") {
+    else if (type === "discover" || type === "standalone" || type === "thread") {
       const pr = parseProfileUrl(rawTarget);
       if (pr) target = { key: "profile:" + pr.handle, url: pr.url, handle: pr.handle };
     }
     if (!target) return { ok: false, error: "invalid_target_url" };
-  } else if (type !== "standalone") {
+  } else if (type !== "standalone" && type !== "thread") {
     return { ok: false, error: "target_required" };
   }
   if (signal && target && signal.statusId === target.key) return { ok: false, error: "signal_equals_target" };
-  if (target && target.handle === playerHandle && type !== "standalone") return { ok: false, error: "target_is_self" };
+  if (target && target.handle === playerHandle && type !== "standalone" && type !== "thread") return { ok: false, error: "target_is_self" };
 
   return {
     ok: true,
@@ -132,7 +169,8 @@ export function cleanOutcomes(o = {}) {
     impressions: n(o.impressions),
     repliesGenerated: n(o.repliesGenerated),
     likes: n(o.likes),
-    kolReplied: o.kolReplied === true,
+    targetEngaged: o.targetEngaged === true,   // v2: target replied to / quoted the player's reply (+25)
+    kolReplied: o.kolReplied === true,          // legacy v1 flags (scored only on legacy-type rows)
     kolFollowed: o.kolFollowed === true,
     directInterest: o.directInterest === true,
     introduction: o.introduction === true,

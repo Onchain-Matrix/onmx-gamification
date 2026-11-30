@@ -1,7 +1,7 @@
 /**
  * Matrix Signals + server-side referral UI (client). Rendered only when PUBLIC_UI.signals / PUBLIC_UI.referral are true,
  * or in owner preview (?preview=signals + admin token verified against the Worker, kept in this tab only).
- * Credits come only from reviewer approval in the Worker; this client never computes or stores awards.
+ * Points come only from reviewer approval in the Worker; this client never computes or stores awards.
  */
 import { referralPanelCopy } from "./referral-tiers.js";
 
@@ -12,7 +12,9 @@ const REF_LINK_KEY = "onmx_ref_link_v1"; // signed token from a /referral/<handl
 const REF_LINK_MAX_MS = 30 * 864e5;
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const TYPE_LABEL = { reply: "Reply", quote: "Quote post", connect: "Connect", discover: "Discover", standalone: "Standalone post" };
+// points-tasks-v1: only reply + thread can be submitted. Legacy labels kept to display older rows.
+const SUBMIT_TYPES = { reply: "Reply to a target", thread: "Qualifying thread" };
+const TYPE_LABEL = { ...SUBMIT_TYPES, quote: "Quote post", connect: "Connect", discover: "Discover", standalone: "Standalone post" };
 const TOPIC_LABEL = { rwa: "RWA / tokenization", bnb: "BNB Chain", treasury: "Treasury", defi: "DeFi / yield", stablecoin: "Stablecoins", credit: "Lending / credit", macro: "Macro / liquidity", tokenomics: "Protocol economics", data: "Onchain data", other: "Other" };
 const ERR = {
   invalid_handle: "Enter a valid X handle (1–15 letters, numbers or _).",
@@ -23,13 +25,14 @@ const ERR = {
   invalid_why: "Say in 10–280 characters why Onchain Matrix was relevant.",
   invalid_signal_url: "Signal link must be an x.com post link (x.com/you/status/…).",
   signal_not_by_player: "The signal link must be a post from your registered handle.",
-  target_required: "Add the link to the post you replied to or quoted.",
-  invalid_target_url: "Target must be an x.com post link (Discover can also use a profile link).",
+  target_required: "Add the link to the target post you replied to.",
+  invalid_target_url: "Target must be an x.com post link.",
   signal_equals_target: "Signal and target can't be the same post.",
   target_is_self: "The target should be someone else's post.",
   duplicate_signal: "That signal was already submitted.",
-  duplicate_target: "You already submitted a signal for that post. One per post.",
-  daily_limit: "Daily limit reached (5 per day). Quality over volume — try again tomorrow.",
+  duplicate_target: "You already submitted a claim for that post. One claim per reply.",
+  target_daily_limit: "You already have a claim on that target account today. One claim per target account per day.",
+  daily_limit: "Daily limit reached (5 claims per day). Quality over volume — try again tomorrow.",
   pending_limit: "You have 10 signals waiting for review. Please wait for some to be reviewed.",
   player_unauthorized: "Player key not recognised.",
   signals_not_open: "Matrix Signals isn't open yet.",
@@ -115,20 +118,20 @@ export function mountPreviewGate(root, apiBase, onOk) {
   };
 }
 
-/** Credit table HTML for "How the game works" (values from SIGNALS config; marked proposed only in preview). */
-export function creditTableHtml(SIGNALS, tasks, { preview = false } = {}) {
-  const tiers = Object.entries(SIGNALS.tierMultiplier);
-  const tierName = { accepted: "Accepted", strong: "Strong", outstanding: "Outstanding" };
+/** Points table HTML (values from SIGNALS config; marked proposed only in preview). Rewards are labelled in points only. */
+export function pointsTableHtml(SIGNALS, tasks, { preview = false } = {}) {
   const rows = tasks.map((t) => {
     const type = t.id.replace(/^signal_/, "");
-    const b = SIGNALS.baseCredits[type] || 0;
-    return `<tr><th scope="row">${esc(t.label)}</th>${tiers.map(([, m]) => `<td>${b * m}</td>`).join("")}</tr>`;
+    const b = (SIGNALS.basePoints || {})[type] || 0;
+    return `<tr><th scope="row">${esc(t.label)}</th><td>${b} points</td></tr>`;
   }).join("");
-  const ob = SIGNALS.outcomeBonus;
-  return `<div class="sigtable-wrap"><table class="sigtable"><caption>${preview ? "Proposed " : ""}Points per approved signal</caption>
-    <thead><tr><th scope="col">Type</th>${tiers.map(([k]) => `<th scope="col">${tierName[k] || esc(k)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>
-    <p class="note">Outcome bonus (confirmed by a reviewer): account you replied to answers +${ob.kolReplied}, follows @Onchain_Matrix +${ob.kolFollowed}, someone asks about Onchain Matrix +${ob.directInterest}, leads to an introduction or partnership talk +${ob.introduction} (max +${SIGNALS.bonusCapPerSignal} per signal). Low-effort, copy-paste, off-topic or spammy signals earn 0.</p>`;
+  const ob = SIGNALS.outcomeBonus || {};
+  return `<div class="sigtable-wrap"><table class="sigtable"><caption>${preview ? "Proposed " : ""}Points per approved claim</caption>
+    <thead><tr><th scope="col">Task</th><th scope="col">Points</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <p class="note">Target engagement bonus (confirmed by a reviewer): +${ob.targetEngaged} points when the target account replies to or quotes your reply. Low-effort, copy-paste, off-topic or spammy claims earn 0.</p>`;
 }
+/** @deprecated old name; same as pointsTableHtml. */
+export const creditTableHtml = pointsTableHtml;
 
 export function tasksListHtml(tasks) {
   return `<ul class="tasks">${tasks.map((t) => `<li><b>${esc(t.label)}</b> — ${esc(t.desc)}</li>`).join("")}</ul>`;
@@ -202,21 +205,21 @@ export async function mountSignalsPanel(opts) {
     }
     const me = r.json;
     const link = referralShareLink(SIGNALS.referralLinkBase, me.handle);
-    const chip = (s) => s.status === "approved" ? `<span class="chip ok">Approved · +${s.credits}</span>` : s.status === "rejected" ? `<span class="chip no">Not approved</span>` : `<span class="chip">In review</span>`;
+    const chip = (s) => s.status === "approved" ? `<span class="chip ok">Approved · +${s.credits} points</span>` : s.status === "rejected" ? `<span class="chip no">Not approved</span>` : `<span class="chip">In review</span>`;
     const list = me.signals.length ? me.signals.slice(0, 10).map((s) => `<li>${chip(s)} <b>${esc(TYPE_LABEL[s.type] || s.type)}</b> · ${esc(TOPIC_LABEL[s.topic] || s.topic)}${s.signalUrl ? ` · <a href="${esc(s.signalUrl)}" target="_blank" rel="noopener nofollow">post</a>` : ""}${s.status === "rejected" && s.rejectReason ? `<div class="note">${esc(s.rejectReason)}</div>` : ""}</li>`).join("") : `<li class="note">No signals yet.</li>`;
     const sigHtml = showSignals ? `
       <div class="sgstats"><div><div class="big" style="font-size:26px">${me.credits.seasonSignal}</div><div class="unit">Season ${me.season} signal points</div></div>
         ${showReferral ? `<div><div class="big" style="font-size:26px">${me.credits.referralLifetime}</div><div class="unit">Referral points (lifetime)</div></div>` : ""}</div>
       <form id="sgForm" class="sgform" autocomplete="off">
-        <div><label for="sgType">Signal type</label><select id="sgType" required>${Object.entries(TYPE_LABEL).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</select></div>
+        <div><label for="sgType">Task</label><select id="sgType" required>${Object.entries(SUBMIT_TYPES).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</select></div>
         <div><label for="sgTopic">Topic</label><select id="sgTopic" required>${SIGNALS.topics.map((k) => `<option value="${k}">${esc(TOPIC_LABEL[k] || k)}</option>`).join("")}</select></div>
         <div class="full"><label for="sgUrl">Your post link</label><input id="sgUrl" type="url" inputmode="url" placeholder="https://x.com/${esc(me.handle.slice(1))}/status/…"></div>
-        <div class="full"><label for="sgTarget">Post you replied to / quoted (Discover: account or post)</label><input id="sgTarget" type="url" inputmode="url" placeholder="https://x.com/…"></div>
+        <div class="full"><label for="sgTarget">Target post you replied to (leave empty for a thread)</label><input id="sgTarget" type="url" inputmode="url" placeholder="https://x.com/…"></div>
         <div class="full"><label for="sgWhy">Why was Onchain Matrix relevant here?</label><textarea id="sgWhy" maxlength="280" rows="2" placeholder="One or two sentences"></textarea></div>
         <div class="full sgrow"><label class="inl"><input id="sgMention" type="checkbox"> I mentioned @Onchain_Matrix</label><button class="btn" type="submit">Submit for review</button></div>
         <div class="full note" id="sgMsg" aria-live="polite"></div>
       </form>
-      <p class="note">Up to ${SIGNALS.maxSubmissionsPerDay} per day, one per target post. Points are added only after a reviewer approves your signal.</p>
+      <p class="note">Up to ${SIGNALS.maxSubmissionsPerDay} claims per day, one claim per reply and one per target account per day. Points are added only after a reviewer approves your claim.</p>
       <h3 style="margin-top:10px">Your signals</h3><ul class="sglist">${list}</ul>` : "";
     const refHtml = showReferral ? `
       <div class="refbox"><div><b>Your referral link</b></div>
@@ -252,7 +255,7 @@ export async function mountSignalsPanel(opts) {
   if (player && player.key) await renderPlayer(); else await renderJoin();
 }
 
-/** Season leaderboard from the Worker (approved Signal Credits only). Returns the JSON body or throws. */
+/** Season leaderboard from the Worker (approved signal points only). Returns the JSON body or throws. */
 export async function fetchLeaderboard(apiBase, { adminPreview = null, limit = 20, handle = "" } = {}) {
   const q = new URLSearchParams({ limit: String(limit) });
   if (handle) q.set("handle", handle);

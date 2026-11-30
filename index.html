@@ -72,6 +72,8 @@ h3{margin:0 0 6px;font-size:12px;letter-spacing:.1em;text-transform:uppercase;co
 .play-tile .play-pts{margin:0 0 4px;font-family:Orbitron,Inter,sans-serif;font-size:16px;font-weight:800;color:var(--cyan)}
 .play-tile .play-tiers{margin:0 0 6px;font-size:11px;color:var(--mute)}
 .play-tile p{margin:0;font-size:12px;color:var(--mute);line-height:1.4}
+.play-tag{display:inline-block;font-family:Inter,sans-serif;font-size:10px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#c9d1db;background:rgba(140,150,165,.22);border:1px solid rgba(140,150,165,.45);border-radius:999px;padding:1px 7px}
+.play-tile.is-pending .play-pts{color:var(--mute)}
 .play-invite{grid-column:1/-1}
 .how-rules{margin-top:8px;border-top:1px solid rgba(255,255,255,.08);padding-top:8px}
 .how-rules>summary{cursor:pointer;list-style:none;font-size:13px;font-weight:700;color:var(--txt)}
@@ -184,14 +186,14 @@ label.inl{display:inline-flex;gap:8px;align-items:center;text-transform:none;let
   <div class="body extra" id="seasonBody"></div>
 </details></section>
 <section class="rewards extra" aria-label="Rewards" id="rewards">
-  <div class="card"><h2 id="rewardHead">Credits</h2><p id="rewardCopy"></p></div>
+  <div class="card"><h2 id="rewardHead">Points</h2><p id="rewardCopy"></p></div>
   <div class="card"><h2>Prize</h2><p id="prizeCopy"></p></div>
 </section>
 <nav role="tablist" aria-label="Sections" id="tabs">
   <button role="tab" data-t="board" class="on" aria-selected="true">Leaderboard</button>
   <button role="tab" data-t="results" aria-selected="false">Results</button>
   <button role="tab" data-t="champ" aria-selected="false">Championship</button>
-  <button role="tab" data-t="race" aria-selected="false">Credit results</button>
+  <button role="tab" data-t="race" aria-selected="false">Round results</button>
   <button role="tab" data-t="treasury" aria-selected="false">Treasury</button>
 </nav>
 <section class="card tools"><div><label for="q">Find your rank — X handle (any rank)</label>
@@ -210,16 +212,16 @@ label.inl{display:inline-flex;gap:8px;align-items:center;text-transform:none;let
   <p class="note">Ordinary play and search do <b>not</b> require a wallet or X login. This panel links your X account for seed-purchase verification.</p>
   <div id="claimsApiStatus" class="note">Checking claims API readiness…</div>
 </section>
-<footer>Credits are earned by verified contribution work, never by follows or reposts. Onchain Matrix project dashboard — not affiliated with Warner Bros. or The Matrix films.</footer>
+<footer>Points are earned by verified contribution work, never by follows or reposts. Onchain Matrix project dashboard — not affiliated with Warner Bros. or The Matrix films.</footer>
 </div>
 </div>
 <script type="module">
-const ASSET_V = "20261130-dec2noon1";
+const ASSET_V = "20261130-dec2-pointstasks1";
 const ASSET_BASE = "/onmx-gamification/";
 async function __onmxMain() {
 try {
 const E = await import(ASSET_BASE + "src/engine.js?v=" + ASSET_V);
-const { CONFIG, SEASON, SEASON_HISTORY, PUBLIC_UI, PRIZE_COPY, SIGNALS, HOW_TO_PLAY, REFERRAL_POLICY, referralTierHeadline, referralTierRangeLabel, referralHowToCopy, referralRulesLines, toInstantMs, seasonStatus, completedSeasons, cumulativeChampionship, treasuryBuyPoints, proposedPrizeGrowthUsd } = await import(ASSET_BASE + "src/config.js?v=" + ASSET_V);
+const { CONFIG, SEASON, SEASON_HISTORY, PUBLIC_UI, PRIZE_COPY, SIGNALS, HOW_TO_PLAY, howToPlayTasks, howToPlayRules, pointsModelCopy, REFERRAL_POLICY, referralTierHeadline, referralTierRangeLabel, referralHowToCopy, referralRulesLines, toInstantMs, seasonStatus, completedSeasons, cumulativeChampionship, treasuryBuyPoints, proposedPrizeGrowthUsd } = await import(ASSET_BASE + "src/config.js?v=" + ASSET_V);
 const R = await import(ASSET_BASE + "src/referral.js?v=" + ASSET_V);
 const CURRENT_SEASON = SEASON.number;
 const LIFETIME_START = SEASON.lifetimeStart;
@@ -240,7 +242,8 @@ const [roster, tasks, tre] = (LIVE || UI.showTreasury) ? await Promise.all(["dat
   : [{ accounts: [] }, { tasks: [] }, { inflows: [], races: [] }];
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt = n => Number(n).toLocaleString("en-US");
-const fmtB = pts => (Math.round(Number(pts) / CONFIG.POINTS_PER_BATTERY * 100) / 100).toLocaleString("en-US", { maximumFractionDigits: 2 });
+// All season/leaderboard values are POINTS (Credits appear only in the season-end conversion + championship copy).
+const fmtB = pts => (Math.round(Number(pts) * 100) / 100).toLocaleString("en-US", { maximumFractionDigits: 2 });
 const out = document.getElementById("out"); let tab = "board";
 const storeApi = {
   get: () => { try { return localStorage.getItem("onmx_referral_v1"); } catch { return null; } },
@@ -278,38 +281,23 @@ document.getElementById("seasonBody").innerHTML = LAUNCHED
 document.getElementById("statusPill").textContent = LAUNCHED ? `Season ${CURRENT_SEASON} live` : (BEFORE_START ? "Starts soon" : "Opening soon");
 document.getElementById("rewardCopy").innerHTML = UI.showAirdropConversion
   ? `<b>BNB prizes</b> for the Season ${CURRENT_SEASON} top 3, plus <b>Credits</b> earned during the campaign that convert into airdrops. The conversion rate will be announced after Season 1 closes, once season performance is reviewed.`
-  : `Earn <b>Credits</b> for verified contribution work. 100 scoring points = 1 Credit.`;
+  : `Earn <b>points</b> for verified contribution work. ${esc(pointsModelCopy().conversion)}`;
 const sampleRaised = UI.showPrizeGrowth ? E.cumulativeRaised(tre.inflows) : 0;
 const growthUsd = proposedPrizeGrowthUsd(sampleRaised);
 document.getElementById("prizeCopy").innerHTML = esc(PRIZE_COPY) + (UI.showPrizeGrowth
   ? ` <b>Proposed</b> treasury-linked growth (separate, USD not BNB): ${((SEASON.prizes.growthPctOfRaisedUsd||0)*100).toFixed(0)}% of cumulative raised USD — sample raised $${fmt(sampleRaised)} ⇒ <b>$${fmt(growthUsd)}</b>. Not added into the $${fmt(SEASON.prizes.usdTotal)} prize; not a funded guarantee.`
   : "");
 
-// Task list: Matrix Signals when PUBLIC_UI.signals is on (or owner preview); otherwise the unchanged legacy list.
+// How to Play: points-tasks-v1 tiles (all rewards in POINTS) + Invite tile; rules collapsed below.
 let SG = null;
 function renderHow(sigOn = !!UI.signals, refOn = !!UI.referral, preview = false) {
-const tiers = Object.entries(SIGNALS.tierMultiplier);
-const typeTiles = SEASON.tasks.map(t => {
-  const type = t.id.replace(/^signal_/, "");
-  const base = SIGNALS.baseCredits[type];
-  const vals = tiers.map(([, m]) => base * m).join(" / ") + " points";
-  const labels = tiers.map(([k]) => HOW_TO_PLAY.tierLabels[k] || k).join(" / ");
-  return `<article class="play-tile" data-tile="${esc(type)}">
-  <h4>${esc(t.label)}</h4>
-  <div class="play-pts">${esc(vals)}</div>
-  <div class="play-tiers">${esc(labels)}</div>
+const pendingTag = `<span class="play-tag">${esc(HOW_TO_PLAY.pendingTag)}</span>`;
+const taskTiles = howToPlayTasks().map(t => `<article class="play-tile${t.status === "pending" ? " is-pending" : ""}" data-tile="${esc(t.id)}" data-status="${esc(t.status)}">
+  <h4>${esc(t.label)}${t.status === "pending" ? " " + pendingTag : ""}</h4>
+  <div class="play-pts">${esc(t.reward)}</div>
+  ${t.sub ? `<div class="play-tiers">${esc(t.sub)}</div>` : ""}
   <p>${esc(t.desc)}</p>
-</article>`;
-}).join("");
-const bonusEntries = Object.entries(SIGNALS.outcomeBonus);
-const bonusPts = bonusEntries.map(([, v]) => "+" + v).join(" / ") + " points";
-const bonusNames = bonusEntries.map(([k]) => HOW_TO_PLAY.outcomeLabels[k] || k).join(", ");
-const bonusTile = `<article class="play-tile" data-tile="bonuses">
-  <h4>Outcome bonuses</h4>
-  <div class="play-pts">${esc(bonusPts)}</div>
-  <div class="play-tiers">${esc(bonusNames)}</div>
-  <p>Capped at +${SIGNALS.bonusCapPerSignal} points per signal. A reviewer confirms each outcome.</p>
-</article>`;
+</article>`).join("");
 const refRules = referralRulesLines(REFERRAL_POLICY);
 const invite = `<article class="play-tile play-invite" data-tile="invite">
   <h4>${esc(HOW_TO_PLAY.inviteTitle)}</h4>
@@ -317,11 +305,14 @@ const invite = `<article class="play-tile play-invite" data-tile="invite">
   <div class="play-tiers">Referrals ${esc(referralTierRangeLabel(REFERRAL_POLICY))}</div>
   <p>${esc(referralHowToCopy(REFERRAL_POLICY))}</p>
 </article>`;
+const R = howToPlayRules();
+const M = pointsModelCopy();
 document.getElementById("howBody").innerHTML = `
-<p class="note">Do contribution and verification work to earn <b>points</b>. Points convert to Credits at the end of each season. No wallet needed to play Season 1. Before rewards are paid, you'll link your X account and wallet.</p>
-<div class="play-tiles">${typeTiles}${bonusTile}${invite}</div>
+<p class="note">Do verified contribution work to earn <b>points</b>. ${esc(M.season)} No wallet needed to play Season 1. Before rewards are paid, you'll link your X account and wallet.</p>
+<div class="play-tiles">${taskTiles}${invite}</div>
+<p class="note play-provisional">${esc(HOW_TO_PLAY.provisionalNote)}</p>
 <p class="note play-prize"><b>${esc(PRIZE_COPY)}</b> Paid at the end of Season 1.</p>
-<p class="note play-units">Points convert to Credits at the end of each season.</p>
+<p class="note play-units" id="howModel"><b>Points and Credits:</b> ${esc(M.season)} ${esc(M.conversion)} ${esc(M.championship)} <i>(provisional)</i></p>
 ${UI.showAirdropConversion ? `<p class="note"><b>Two rewards:</b> (1) ${esc(PRIZE_COPY)} (2) Credits earned during the campaign convert into airdrops. The conversion rate will be announced after Season 1 closes, once season performance is reviewed.</p>` : ""}
 <p class="note">Each round, placement gives a <b>points</b> head start for the <b>next round only</b> (never stacks, none in the first round, needs your own work that round):</p>
 <ol class="hs" aria-label="Next-round head start by placement">
@@ -336,14 +327,18 @@ ${UI.showAirdropConversion ? `<p class="note"><b>Two rewards:</b> (1) ${esc(PRIZ
   <summary>Rules — read before you claim</summary>
   <div class="how-rules-body">
     <h4>Registration</h4>
-    <p>Use your own X handle. Reviewers check that every signal was posted from that handle. Link your X account and wallet before payout.</p>
-    <h4>Review guidelines</h4>
-    <p>Reviewers apply these guidelines for external targets: 10,000+ followers, account at least 3 months old, and relevant to crypto, web3, or ONMX. Near-duplicate or reworded copy-paste replies are rejected.</p>
+    <p>${esc(R.registration)}</p>
+    <h4>Target accounts</h4>
+    <p>${esc(R.targets)}</p>
+    <h4>Anti-farming</h4>
+    <ul>
+      <li>${esc(R.threadDistinct)}</li>
+      <li>${esc(R.impressionsPending)} ${pendingTag}</li>
+    </ul>
     <h4>Claim limits</h4>
     <ul>
-      <li>${SIGNALS.maxSubmissionsPerDay} submissions per UTC day.</li>
-      <li>One signal per target post.</li>
-      <li>Up to ${SIGNALS.maxPendingTotal} pending at a time.</li>
+      ${R.claimLimits.map(l => `<li>${esc(l)}</li>`).join("")}
+      <li>${SIGNALS.maxSubmissionsPerDay} claims per UTC day, up to ${SIGNALS.maxPendingTotal} pending at a time.</li>
     </ul>
     <h4>Referrals</h4>
     <ul>
@@ -356,7 +351,7 @@ ${UI.showAirdropConversion ? `<p class="note"><b>Two rewards:</b> (1) ${esc(PRIZ
       <li>Referral points count toward lifetime only and never count toward Season 1 prizes paid in BNB.</li>
     </ul>
     <h4>Referee checks</h4>
-    <p>The Referee reviews every claim and checks for fake, bought, or coordinated accounts. Flagged claims are rejected, and repeat offenders lose their scoring points.</p>
+    <p>${esc(R.referee)}</p>
     <p><b>Always:</b> No follow-for-points, no retweet-for-points, no mass tagging. Quality beats volume.</p>
   </div>
 </details>`;
@@ -366,7 +361,7 @@ renderHow();
 
 const who = r => { const handle = String(r.handle || "").replace(/^@+/, "") || String(r.account || "").replace(/^@+/, ""); const u = r.xUrl ?? E.xLink(handle); const label = handle ? `@${handle}` : esc(r.account); return u ? `<a href="${esc(u)}" rel="noopener nofollow" target="_blank">${esc(label)}</a>` : `<span class="h">${esc(label)}</span>`; };
 const pc = i => i < 3 ? ` p${i + 1}` : "";
-const power = (v, max) => { const n = max > 0 ? Math.ceil(10 * Math.max(0, v) / max) : 0; return `<span class="bar" role="img" aria-label="${n} of 10 credit cells">${Array.from({ length: 10 }, (_, k) => `<i class="${k < n ? "f" : ""}"></i>`).join("")}</span>`; };
+const power = (v, max) => { const n = max > 0 ? Math.ceil(10 * Math.max(0, v) / max) : 0; return `<span class="bar" role="img" aria-label="${n} of 10 point cells">${Array.from({ length: 10 }, (_, k) => `<i class="${k < n ? "f" : ""}"></i>`).join("")}</span>`; };
 
 function scoreBoard(window) {
   const base = E.baseEnergy(tasks.tasks, window, CONFIG);
@@ -382,7 +377,7 @@ function progRow(label, pts, lead, emptyNote) {
   const pct = lead > 0 ? Math.min(100, Math.round(1000 * Math.max(0, pts) / lead) / 10) : 0;
   const val = Number.isFinite(pts) ? Math.max(0, pts) : 0;
   const note = val === 0 && emptyNote ? ` · ${emptyNote}` : "";
-  return `<div><div class="lab"><span>${esc(label)}${esc(note)}</span><b>${fmtB(val)} credits</b></div><div class="track" aria-label="${esc(label)} ${fmtB(val)} credits, ${pct}% of period leader"><i style="width:${pct}%"></i></div></div>`;
+  return `<div><div class="lab"><span>${esc(label)}${esc(note)}</span><b>${fmtB(val)} points</b></div><div class="track" aria-label="${esc(label)} ${fmtB(val)} points, ${pct}% of period leader"><i style="width:${pct}%"></i></div></div>`;
 }
 
 function pagerHtml(page, pages, where) {
@@ -420,16 +415,16 @@ function render() {
       boardPage = Math.min(boardPage, pages - 1);
       const slice = all.slice(boardPage * PAGE_SIZE, (boardPage + 1) * PAGE_SIZE);
       const max = all[0].seasonCredits || 1;
-      const cells = c => power(c * CONFIG.POINTS_PER_BATTERY, max * CONFIG.POINTS_PER_BATTERY);
+      const cells = c => power(c, max);
       out.innerHTML = `<section class="card"><div class="board-head"><h3 style="margin:0">Season ${CURRENT_SEASON} · Top ${BOARD_SHOWN}</h3>${pages > 1 ? pagerHtml(boardPage, pages, "top") : ""}</div>
-        <p class="note">Ranked by Credits from approved Matrix Signals this season. Referral Credits count toward lifetime totals only.${SIGBOARD.totalRanked > BOARD_SHOWN ? ` Rank ${BOARD_SHOWN + 1}+? Search your handle.` : ""}</p>
-        ${slice.map((r, i) => { const gi = boardPage * PAGE_SIZE + i; return `<div class="row${pc(gi)}"><div class="rk">${r.rank}</div><div class="who">${who({ handle: r.handle })}</div><div class="pts">${cells(r.seasonCredits)}<span class="n">${fmt(r.seasonCredits)}</span>&nbsp;<span class="unit">credits</span></div></div>`; }).join("")}
+        <p class="note">Ranked by points from approved Matrix Signals this season. Referral points count toward lifetime totals only.${SIGBOARD.totalRanked > BOARD_SHOWN ? ` Rank ${BOARD_SHOWN + 1}+? Search your handle.` : ""}</p>
+        ${slice.map((r, i) => { const gi = boardPage * PAGE_SIZE + i; return `<div class="row${pc(gi)}"><div class="rk">${r.rank}</div><div class="who">${who({ handle: r.handle })}</div><div class="pts">${cells(r.seasonCredits)}<span class="n">${fmt(r.seasonCredits)}</span>&nbsp;<span class="unit">points</span></div></div>`; }).join("")}
         ${pages > 1 ? pagerHtml(boardPage, pages, "bottom") : ""}</section>`;
       if (pages > 1) bindPager(out);
     }
   } else if (tab === "board" && !LIVE) {
     out.innerHTML = `<section class="card"><h3>Season ${CURRENT_SEASON} · Top ${BOARD_SHOWN}</h3>
-      <p class="note">Season ${CURRENT_SEASON} hasn't launched yet. ${esc(windowCopy("It"))} The leaderboard opens at launch — complete verified tasks to earn Credits and climb the board.</p></section>`;
+      <p class="note">Season ${CURRENT_SEASON} hasn't launched yet. ${esc(windowCopy("It"))} The leaderboard opens at launch — complete verified tasks to earn points and climb the board.</p></section>`;
   } else if (tab === "board") {
     const all = E.leaderboard(roster.accounts, tasks.tasks, { asOf: ASOF }).slice(0, BOARD_SHOWN);
     const pages = Math.ceil(all.length / PAGE_SIZE) || 1;
@@ -437,7 +432,7 @@ function render() {
     const slice = all.slice(boardPage * PAGE_SIZE, (boardPage + 1) * PAGE_SIZE);
     out.innerHTML = `<section class="card"><div class="board-head"><h3 style="margin:0">Season ${CURRENT_SEASON} · Top ${BOARD_SHOWN}</h3>${pagerHtml(boardPage, pages, "top")}</div>
       <p class="note">Rank ${BOARD_SHOWN + 1}+? Search your handle.</p>
-      ${slice.map((r, i) => { const gi = boardPage * PAGE_SIZE + i; return `<div class="row${pc(gi)}"><div class="rk">${r.rank}</div><div class="who">${who(r)}</div><div class="pts">${power(r.score, all[0].score)}<span class="n">${fmtB(r.score)}</span>&nbsp;<span class="unit">credits</span></div></div>`; }).join("")}
+      ${slice.map((r, i) => { const gi = boardPage * PAGE_SIZE + i; return `<div class="row${pc(gi)}"><div class="rk">${r.rank}</div><div class="who">${who(r)}</div><div class="pts">${power(r.score, all[0].score)}<span class="n">${fmtB(r.score)}</span>&nbsp;<span class="unit">points</span></div></div>`; }).join("")}
       ${pagerHtml(boardPage, pages, "bottom")}</section>`;
     bindPager(out);
   } else if (tab === "results") {
@@ -481,7 +476,7 @@ function render() {
       const maxScore = rows[0]?.score || 1;
       out.innerHTML = `<section class="card"><div class="board-head"><button type="button" class="btn ghost" id="rsBack">← Seasons</button><h3 style="margin:0">Season ${s.number} · Top ${BOARD_SHOWN}</h3>${rows.length?pagerHtml(boardPage, pages, "results"):""}</div>
         ${banner}
-        ${slice.map((r,i) => { const gi = boardPage*PAGE_SIZE+i; return `<div class="row${pc(gi)}"><div class="rk">${r.rank}</div><div class="who">${who(r)}</div><div class="pts">${power(r.score||0, maxScore)}<span class="n">${fmtB(r.score||0)}</span>&nbsp;<span class="unit">credits</span></div></div>`; }).join("")}
+        ${slice.map((r,i) => { const gi = boardPage*PAGE_SIZE+i; return `<div class="row${pc(gi)}"><div class="rk">${r.rank}</div><div class="who">${who(r)}</div><div class="pts">${power(r.score||0, maxScore)}<span class="n">${fmtB(r.score||0)}</span>&nbsp;<span class="unit">points</span></div></div>`; }).join("")}
         ${rows.length?pagerHtml(boardPage, pages, "results-bottom"):""}</section>`;
       const back = out.querySelector("#rsBack"); if (back) back.onclick = () => { resultsSeasonNum = null; render(); };
       bindPager(out);
@@ -492,17 +487,17 @@ function render() {
     const pages = Math.max(1, Math.ceil(Math.max(standings.length, 1) / PAGE_SIZE));
     boardPage = Math.min(boardPage, pages - 1);
     const slice = standings.slice(boardPage * PAGE_SIZE, (boardPage + 1) * PAGE_SIZE);
-    out.innerHTML = `<section class="card"><div class="board-head"><h3 style="margin:0">Championship · cumulative season points</h3>${standings.length?pagerHtml(boardPage, pages, "champ"):""}</div>
-      <p class="note">Championship points add up across completed seasons (F1-style points per season, separate from Credits). Skipping a season adds 0; totals carry forward.</p>
+    out.innerHTML = `<section class="card"><div class="board-head"><h3 style="margin:0">Championship</h3>${standings.length?pagerHtml(boardPage, pages, "champ"):""}</div>
+      <p class="note">${esc(pointsModelCopy().conversion)} ${esc(pointsModelCopy().championship)} Skipping a season adds 0; totals carry forward. How the championship is ranked is pending owner decision <i>(provisional)</i>.</p>
       ${standings.length ? slice.map((s,i) => { const gi=boardPage*PAGE_SIZE+i; return `<div class="row${pc(gi)}"><div class="rk">${s.rank}</div><div class="who">${who({ handle: s.handle, account: s.account })}</div><div class="pts"><span class="n">${fmt(s.points)}</span>&nbsp;<span class="unit">cum. season pts</span></div></div>`; }).join("") + pagerHtml(boardPage, pages, "champ-bottom")
         : `<p class="note">No championship standings yet. ${esc(SEASON_WINDOW_COPY)} Standings appear after a season closes with real results.</p>`}
       </section>`;
     if (standings.length) bindPager(out);
   } else if (tab === "race" && !LIVE) {
-    out.innerHTML = `<section class="card"><h3>Credit results</h3><p class="note">Round-by-round Credit results appear once Season ${CURRENT_SEASON} starts on ${esc(seasonStartShort)}.</p></section>`;
+    out.innerHTML = `<section class="card"><h3>Round results</h3><p class="note">Round-by-round results appear once Season ${CURRENT_SEASON} starts on ${esc(seasonStartShort)}.</p></section>`;
   } else if (tab === "race") {
     const c = E.championship(tre.races, tasks.tasks, roster.accounts);
-    out.innerHTML = `<div class="grid">` + c.results.map((r, k) => { const top = r.rows.slice(0, 10); return `<section class="card"><h3>Round ${k + 1} · Credits</h3>` + top.map((x, i) => `<div class="row${pc(i)}"><div class="rk">${x.rank}</div><div class="who">${who({ handle: String(x.account).replace(/^@+/, ""), account: x.account })}</div><div class="pts">${power(x.score, top[0].score)}<span class="n">${fmtB(x.score)}</span>&nbsp;<span class="unit">credits</span></div></div>`).join("") + "</section>"; }).join("") + "</div>";
+    out.innerHTML = `<div class="grid">` + c.results.map((r, k) => { const top = r.rows.slice(0, 10); return `<section class="card"><h3>Round ${k + 1} · Points</h3>` + top.map((x, i) => `<div class="row${pc(i)}"><div class="rk">${x.rank}</div><div class="who">${who({ handle: String(x.account).replace(/^@+/, ""), account: x.account })}</div><div class="pts">${power(x.score, top[0].score)}<span class="n">${fmtB(x.score)}</span>&nbsp;<span class="unit">points</span></div></div>`).join("") + "</section>"; }).join("") + "</div>";
   } else if (UI.showTreasury) {
     // Treasury tab: hidden from visitors while PUBLIC_UI.showTreasury is false (not live).
     const cum = E.cumulativeRaised(tre.inflows);
@@ -518,9 +513,9 @@ function render() {
         <p class="note"><b>Proposed</b> prize growth (USD, separate from the $${fmt(SEASON.prizes.usdTotal)} prize): ${((SEASON.prizes.growthPctOfRaisedUsd||0)*100).toFixed(0)}% × raised USD ⇒ <b>$${fmt(growth)}</b> on this sample. Not converted into BNB here; not a funded guarantee.</p>
       </div></section>
       <section class="card"><h3>Treasury buy-in · proposed scoring points</h3>
-        <p class="note"><b>PROPOSED / provisional</b> continuous formula (no bracket cliffs): <code>points = ${tb.capPoints} × (1 − e^(−USD / ${tb.scaleUsd}))</code>, rounded to 2 decimals, never above <b>${tb.capPoints}</b> raw scoring points per player per season (${fmtB(tb.capPoints)} Credits display). Formula version <b>${esc(tb.formulaVersion)}</b>. Claims freeze at purchase; extra buys queue for the <b>next</b> season as a new claim. <b>Purchase verification / email–wallet–X linking is not yet live</b> — examples below are fixtures only; rankings unchanged.</p>
+        <p class="note"><b>PROPOSED / provisional</b> treasury deposit formula: <code>points = ${tb.coefficient} × √USD</code>, rounded to 2 decimals, never above <b>${tb.capPoints}</b> points per player per season. Formula version <b>${esc(tb.formulaVersion)}</b>. Claims freeze at purchase; extra buys queue for the <b>next</b> season as a new claim. <b>Purchase verification / email–wallet–X linking is not yet live</b> — examples below are fixtures only; rankings unchanged.</p>
         <div class="row" style="font-size:12px;color:var(--mute)"><div class="rk">—</div><div class="who">Example buy-in (USD)</div><div class="pts"><span class="unit">scoring pts</span></div></div>
-        ${demoUsd.map(u => { const p = treasuryBuyPoints(u); return `<div class="row"><div class="rk"></div><div class="who">$${fmt(u)}</div><div class="pts"><span class="n">${p}</span>&nbsp;<span class="unit">pts · ${fmtB(p)} cr</span></div></div>`; }).join("")}
+        ${demoUsd.map(u => { const p = treasuryBuyPoints(u); return `<div class="row"><div class="rk"></div><div class="who">$${fmt(u)}</div><div class="pts"><span class="n">${p}</span>&nbsp;<span class="unit">points</span></div></div>`; }).join("")}
       </section>`;
   }
 }
@@ -558,8 +553,8 @@ async function runSignalSearch(q) {
   if (!p) { sres.innerHTML = `<section class="card note">No contributor found for “${esc(h)}”. Join Matrix Signals above to get on the board.</section>`; return; }
   sres.innerHTML = `<section class="card hero"><div><div class="big">${p.rank ? "#" + fmt(p.rank) : "—"}</div><div class="unit">${p.rank ? `of ${fmt(j.totalRanked)}${p.rank > BOARD_SHOWN ? ` · outside top ${BOARD_SHOWN}` : ""}` : "no approved signals this season yet"}</div></div>
     <div class="who">${who({ handle: p.handle })}
-      <div class="pts" style="justify-content:flex-start;margin-top:6px"><span class="big" style="font-size:26px">${fmt(p.seasonCredits)}</span>&nbsp;<span class="unit">Season ${CURRENT_SEASON} credits</span></div>
-      <p class="note">Lifetime credits (signals + referrals): <b>${fmt(p.lifetimeCredits)}</b></p></div></section>`;
+      <div class="pts" style="justify-content:flex-start;margin-top:6px"><span class="big" style="font-size:26px">${fmt(p.seasonCredits)}</span>&nbsp;<span class="unit">Season ${CURRENT_SEASON} points</span></div>
+      <p class="note">Lifetime points (signals + referrals): <b>${fmt(p.lifetimeCredits)}</b></p></div></section>`;
 }
 function runSearch(q) {
   if (SIGBOARD) { runSignalSearch(q); return; }
@@ -589,10 +584,10 @@ function runSearch(q) {
     const outside = typeof r.rank === "number" && r.rank > BOARD_SHOWN;
     return `<section class="card hero"><div><div class="big">${rankLabel}</div><div class="unit">${typeof r.rank === "number" ? `of ${fmt(allRows.length)}${outside ? ` · outside top ${BOARD_SHOWN}` : ""}` : "local signup · no season rank yet"}</div></div>
       <div class="who">${who(r)}
-        <div class="pts" style="justify-content:flex-start;margin-top:6px">${typeof r.score === "number" && r.rank !== "—" ? power(r.score, allRows[0].score) : ""}<span class="big" style="font-size:26px">${fmtB((r.score||0) + refRaw)}</span>&nbsp;<span class="unit">credits</span></div>
+        <div class="pts" style="justify-content:flex-start;margin-top:6px">${typeof r.score === "number" && r.rank !== "—" ? power(r.score, allRows[0].score) : ""}<span class="big" style="font-size:26px">${fmtB((r.score||0) + refRaw)}</span>&nbsp;<span class="unit">points</span></div>
         <div class="prog">
-          ${progRow(`Season ${CURRENT_SEASON} credits · vs season leader (counting begins ${seasonStartLabel})`, S, seaLead, "No Season 1 activity yet")}
-          ${progRow(`Lifetime credits · vs lifetime leader (counting begins ${launchLabel})`, L, lifeLead, "No campaign activity yet")}
+          ${progRow(`Season ${CURRENT_SEASON} points · vs season leader (counting begins ${seasonStartLabel})`, S, seaLead, "No Season 1 activity yet")}
+          ${progRow(`Lifetime points · vs lifetime leader (counting begins ${launchLabel})`, L, lifeLead, "No campaign activity yet")}
         </div>
         ${UI.showReferral ? referralPanel(r.account) : ""}
       </div></section>`;

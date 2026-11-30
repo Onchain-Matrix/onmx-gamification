@@ -1,7 +1,7 @@
 // Deterministic tests for the shared engine (src/engine.js). Writes tests/results.json.
 import { writeFileSync, readFileSync } from "node:fs";
 import * as E from "../src/engine.js";
-import { CONFIG, SEASON, SEASON_HISTORY, PUBLIC_UI, PRIZE_COPY, toInstantMs, inHalfOpenWindow, seasonStatus, completedSeasons, cumulativeChampionship, treasuryBuyPoints, proposedPrizeGrowthUsd, freezeTreasuryBuyClaim, queueTreasuryBuyForNextSeason, seasonBuyPointsTotal, SIGNALS, HOW_TO_PLAY, REFERRAL_TIERS, referralL1Points, referralL2Points, referralTierHeadline, referralHowToCopy, referralPanelCopy, referralRulesLines, signalCredits, signalToTask } from "../src/config.js";
+import { CONFIG, SEASON, SEASON_HISTORY, PUBLIC_UI, PRIZE_COPY, toInstantMs, inHalfOpenWindow, seasonStatus, completedSeasons, cumulativeChampionship, treasuryBuyPoints, proposedPrizeGrowthUsd, freezeTreasuryBuyClaim, queueTreasuryBuyForNextSeason, seasonBuyPointsTotal, SIGNALS, HOW_TO_PLAY, REFERRAL_TIERS, referralL1Points, referralL2Points, referralTierHeadline, referralHowToCopy, referralPanelCopy, referralRulesLines, signalCredits, signalToTask, POINTS_TASKS_POLICY, howToPlayTasks, howToPlayRules, pointsModelCopy, pointsToCredits, depositPoints, depositCapUsd } from "../src/config.js";
 import * as Ref from "../src/referral.js";
 import { transform } from "../tools/export-roster.mjs";
 import { makeAccounts, makeTasks } from "../sim/synth.js";
@@ -51,7 +51,7 @@ t("sample data: round 2 head starts = 25 (top5) / 15 (6-10) / 5 (11-20) from rou
   const c = E.championship(TR.races, T.tasks, R.accounts); const [r1, r2] = c.results.map(r => r.rows); ok(r1.every(x => x.headStart === 0));
   const own2 = new Set(r2.filter(x => x.own > 0).map(x => x.account)); for (const p of r1) eq(r2.find(x => x.account === p.account).headStart, own2.has(p.account) && p.own > 0 ? E.headStart(p.rank) : 0, p.account);
   eq(E.headStart(r1[2].rank), 25, "rank 3 non-zero"); if (r1[10]) eq(E.headStart(r1[10].rank), 5, "rank 11 = +5"); if (r1[20]) eq(E.headStart(r1[20].rank), 0, "rank 21 = 0"); });
-t("F1 points top10 and championship sums", () => { const accounts = Array.from({ length: 12 }, (_, i) => acc("A" + String(i).padStart(2, "0")));
+t("placement points top10 and championship sums", () => { const accounts = Array.from({ length: 12 }, (_, i) => acc("A" + String(i).padStart(2, "0")));
   const tasks = accounts.map((a, i) => ({ account: a.account, type: "receipt_check", effort: 12 - i, date: "2026-10-02" }));
   const c = E.championship([{ id: "R1", from: "2026-10-01", to: "2026-10-15" }], tasks, accounts); eq(c.results[0].rows.map(r => r.points), [25, 18, 15, 12, 10, 8, 6, 4, 2, 1, 0, 0]); eq(c.standings[0].points, 25); });
 t("treasury: cumulative raised ignores outflows; zero/negative => floor", () => { eq(E.cumulativeRaised([{ amountUsd: 100 }, { amountUsd: -50 }, { amountUsd: 0 }, { amountUsd: "NaN" }]), 100);
@@ -94,7 +94,7 @@ t("no user-facing battery in index.html; Credits + Season 1 + airdrop after clos
   ok(/\{ CONFIG, SEASON/.test(h), "CONFIG/SEASON binding from config module");
   ok(/counting begins/.test(h));
   ok(/No Season 1 activity yet/.test(h));
-  ok(/Lifetime credits · vs lifetime leader/.test(h));
+  ok(/Lifetime points · vs lifetime leader/.test(h));
 });
 const fmtCredits = pts => String((Math.round(Number(pts) / CONFIG.POINTS_PER_BATTERY * 100) / 100));
 t("sample roster: account id is @handle; no SYN- ids; ranks/scores preserved vs handle map", () => {
@@ -270,22 +270,23 @@ t("PUBLIC_UI: not-live features gated off; PRIZE_COPY exact; LAUNCHED requires r
   ok(/id="claimsApiPanel"[^>]*hidden/.test(h) && /claimsReady/.test(h), "claim panel hidden until X login configured");
   ok(!/decoder_implemented_grants_off|preview only/.test(h));
 });
-t("treasuryBuyPoints continuous exp-v1: cap 250, 2dp, finite", () => {
-  eq(SEASON.treasuryBuy.formulaVersion, "exp-v1");
-  eq(SEASON.treasuryBuy.capPoints, 250);
-  eq(treasuryBuyPoints(0), 0);
-  eq(treasuryBuyPoints(100), 23.79);
-  eq(treasuryBuyPoints(1000), 158.03);
-  eq(treasuryBuyPoints(10000), 249.99);
-  eq(treasuryBuyPoints(1e12), 250);
+t("treasury deposit sqrt-v1: 5 × √USD, 2dp, cap 250 per season (reached at $2,500), finite", () => {
+  eq(SEASON.treasuryBuy.formulaVersion, "sqrt-v1");
+  eq(SEASON.treasuryBuy.capPoints, 250); eq(SEASON.treasuryBuy.coefficient, 5);
+  eq([0, -10, NaN, Infinity].map(x => treasuryBuyPoints(x)), [0, 0, 0, 0]);
+  eq(treasuryBuyPoints(1), 5); eq(treasuryBuyPoints(4), 10); eq(treasuryBuyPoints(100), 50); eq(treasuryBuyPoints(400), 100);
+  eq(treasuryBuyPoints(1000), 158.11); eq(treasuryBuyPoints(2), 7.07);
+  eq(treasuryBuyPoints(2500), 250); eq(treasuryBuyPoints(2499), 249.95); eq(treasuryBuyPoints(10000), 250); eq(treasuryBuyPoints(1e12), 250);
+  eq(depositCapUsd(), 2500);
+  eq(depositPoints(100), 50); eq(depositPoints(1e9), 250);
   eq(proposedPrizeGrowthUsd(35000), 350);
 });
 t("treasury buy claim freeze + next-season queue; season cap 250", () => {
   const a = freezeTreasuryBuyClaim({ seasonNumber: 1, canonicalHandle: "@a", purchaseTxId: "0x1", amountUsd: 1000, purchaseAt: "2026-11-10" });
-  eq(a.ok, true); eq(a.claim.pointsAtPurchase, 158.03);
+  eq(a.ok, true); eq(a.claim.pointsAtPurchase, 158.11);
   const locked = a.claim.pointsAtPurchase;
   const q = queueTreasuryBuyForNextSeason({ existingClaim: a.claim, nextSeasonNumber: 2, purchaseTxId: "0x2", amountUsd: 5000, purchaseAt: "2026-11-11" });
-  eq(q.ok, true); eq(q.claim.season, 2);
+  eq(q.ok, true); eq(q.claim.season, 2); eq(q.claim.pointsAtPurchase, 250);
   eq(a.claim.pointsAtPurchase, locked);
   eq(seasonBuyPointsTotal([a.claim, { ...a.claim, purchaseTxId: "extra", pointsAtPurchase: 200 }], "@a", 1), 250);
 });
@@ -293,7 +294,7 @@ t("Treasury UI continuous formula + growth; verification not live; no old bracke
   eq(E.treasuryIndex(35000), 450);
   const h = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   ok(/Unitless recognition metric/.test(h));
-  ok(/capPoints/.test(h) && /formulaVersion/.test(h));
+  ok(/capPoints/.test(h) && /formulaVersion/.test(h) && /tb\.coefficient\} × √USD/.test(h) && !/e\^\(−USD/.test(h));
   ok(/Proposed/.test(h) && /growth/.test(h));
   ok(/Purchase verification/.test(h));
   ok(!/treasuryBuy\.brackets/.test(h));
@@ -326,64 +327,104 @@ t("referral pending welcome on stats; launch activate 10/5 idempotent", () => {
   eq(Ref.lifetimeReferralRaw("@onmx_test_1105b", store, 100), 500);
 });
 
-// --- Matrix Signals (PROPOSED credit table) + flags ---
-t("Matrix Signals tasks replace the five legacy tasks; ids/labels/descriptions; points = accepted Credits × 100", () => {
-  eq(SEASON.tasks.map(x => x.id), ["signal_reply", "signal_quote", "signal_connect", "signal_discover", "signal_standalone"]);
-  for (const x of SEASON.tasks) { ok(x.desc && x.desc.length > 40 && x.desc.length < 240, "desc " + x.id); eq(x.points, SIGNALS.baseCredits[x.id.replace("signal_", "")] * CONFIG.POINTS_PER_BATTERY); }
+// --- points-tasks-v1 (PROVISIONAL; every task value in POINTS) ---
+// Banned public wording (built from parts so this test file itself stays clean): the motorsport-points label, its "-style" form and the full series name.
+const BANNED_RE = new RegExp(["\\b" + "F" + "1" + "\\b", "F" + "1-style", "F" + "1_POINTS", "Formula" + " 1"].join("|"), "i");
+const HOW_SRC = (() => { const h = readFileSync(new URL("../index.html", import.meta.url), "utf8"); return h.slice(h.indexOf("function renderHow"), h.indexOf("if (UI.signals)")); })();
+const tileById = Object.fromEntries(howToPlayTasks().map(x => [x.id, x]));
+t("points-tasks-v1: submittable tasks are reply (10 points) + qualifying thread (50 points); legacy kept separately", () => {
+  eq(POINTS_TASKS_POLICY.version, "points-tasks-v1");
+  eq(SEASON.tasks.map(x => x.id), ["signal_reply", "signal_thread"]);
+  eq(SEASON.tasks.map(x => x.points), [10, 50]);
+  eq(CONFIG.TASK_WEIGHTS.signal_reply, 10); eq(CONFIG.TASK_WEIGHTS.signal_thread, 50);
+  for (const x of SEASON.tasks) ok(x.desc && x.desc.length > 40 && x.desc.length < 240, "desc " + x.id);
   eq(SEASON.legacyTasks.map(x => x.id), ["receipt_check", "verifier_checklist", "architect_ship", "circle_onboard", "video_watch"]);
+  eq(SEASON.legacySignalTasks.map(x => x.id), ["signal_quote", "signal_connect", "signal_discover", "signal_standalone"]);
   ok(!/\bfollow (us|@|for)|retweet|repost for|like for/i.test(SEASON.tasks.map(x => x.desc).join(" ")), "no follow/retweet-for-points tasks");
-  eq(SIGNALS.status, "approved");
+  eq(SIGNALS.status, "provisional"); eq(SIGNALS.types, ["reply", "thread"]);
 });
-t("How to Play tiles read live SIGNALS values; referral tile uses REFERRAL_POLICY", () => {
-  eq(SIGNALS.baseCredits, { reply: 5, quote: 4, connect: 6, discover: 6, standalone: 2 });
-  eq(SIGNALS.tierMultiplier, { accepted: 1, strong: 2, outstanding: 4 });
-  eq(SIGNALS.outcomeBonus, { kolReplied: 5, kolFollowed: 3, directInterest: 5, introduction: 15 });
-  eq(SIGNALS.bonusCapPerSignal, 25);
-  eq(SIGNALS.maxSubmissionsPerDay, 5);
-  eq(SIGNALS.maxPendingTotal, 10);
+t("task value: reply to a target = 10 points", () => { eq(POINTS_TASKS_POLICY.claimPoints.reply, 10); eq(tileById.reply.reward, "10 points"); eq(tileById.reply.status, "active"); });
+t("task value: target engagement bonus = +25 points, replies only", () => {
+  eq(POINTS_TASKS_POLICY.targetEngagementBonus, 25); eq(tileById.target_engagement.reward, "+25 points");
+  ok(/target account itself replies to or quotes your reply/.test(tileById.target_engagement.desc));
+  eq(signalCredits("reply", "accepted", { targetEngaged: true }), 35);
+  eq(signalCredits("thread", "accepted", { targetEngaged: true }), 50, "no bonus on threads");
+  eq(signalCredits("reply", "accepted", { kolReplied: true }), 10, "legacy flag does not pay on a v2 reply");
+});
+t("task value: qualifying thread = 50 points", () => { eq(POINTS_TASKS_POLICY.claimPoints.thread, 50); eq(tileById.thread.reward, "50 points"); ok(/distinct accounts/.test(tileById.thread.desc)); });
+t("task value: notifications = 5 points, PENDING (not claimable, not a signal type)", () => {
+  eq(tileById.notifications.reward, "5 points"); eq(tileById.notifications.status, "pending");
+  ok(!SIGNALS.types.includes("notifications")); ok(!("notifications" in CONFIG.TASK_WEIGHTS));
+});
+t("task value: treasury deposit = 5 × √(USD deposited) points, capped at 250 per season", () => {
+  eq(tileById.treasury_deposit.reward, "5 × √(USD deposited) points"); eq(tileById.treasury_deposit.sub, "Capped at 250 points per season");
+  ok(/\$2,500/.test(tileById.treasury_deposit.desc));
+});
+t("PENDING items: notifications tile + outside-follower impressions rule carry the Pending owner decision tag", () => {
+  eq(HOW_TO_PLAY.pendingTag, "Pending owner decision");
+  eq(howToPlayTasks().filter(x => x.status === "pending").map(x => x.id), ["notifications"]);
+  ok(/impressionsPending\)\} \$\{pendingTag\}/.test(HOW_SRC), "impressions rule rendered with pending tag");
+  ok(/t\.status === "pending" \? " " \+ pendingTag/.test(HOW_SRC), "pending tiles rendered with pending tag");
+  ok(/outside your follower base: rule pending owner decision/.test(howToPlayRules().impressionsPending));
+});
+t("rules: handle tied to profile, target floors, distinct thread replies, claim limits, Referee fake-account checks", () => {
+  const R = howToPlayRules();
+  ok(/X handle is tied to your game profile/.test(R.registration) && /before payout/.test(R.registration));
+  ok(/10,000\+ followers/.test(R.targets) && /at least 3 months old/.test(R.targets) && /crypto, web3, or ONMX/.test(R.targets));
+  ok(/distinct accounts/.test(R.threadDistinct));
+  eq(R.claimLimits, ["One claim per reply.", "One claim per target account per day.", "No near-duplicate replies. Reworded copies are rejected."]);
+  ok(/fake-account checks/.test(R.referee));
+});
+t("no Credits in task reward labels; Credits only in the season-end conversion + championship copy", () => {
+  for (const x of howToPlayTasks()) { ok(!/credit/i.test(x.reward + " " + (x.sub || "") + " " + x.label + " " + x.desc), "tile " + x.id); ok(/points/.test(x.reward), "points unit " + x.id); }
+  const M = pointsModelCopy();
+  eq(M.conversion, "At the end of each season, your points convert to Credits at 100 points = 1 Credit.");
+  eq(M.championship, "Credits accumulate across seasons for the championship and are swapped for tokens after all seasons.");
+  eq(pointsToCredits(250), 2.5); eq(pointsToCredits(0), 0);
+  ok(!/rate|TGE|\b20\d\d\b|announced/i.test(M.conversion.replace("100 points = 1 Credit", "") + M.championship), "no rate/date/TGE");
+  eq(PUBLIC_UI.showAirdropConversion, false);
+  const ui = readFileSync(new URL("../src/signals-ui.js", import.meta.url), "utf8");
+  ok(!/Approved · \+\$\{s\.credits\}<\/span>/.test(ui) && /Approved · \+\$\{s\.credits\} points/.test(ui), "approval chip says points");
+  const h = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  ok(!/<span class="unit">credits<\/span>/i.test(h), "leaderboards show points");
+});
+t("no banned motorsport-points wording anywhere public (page, src, review, README, assumptions)", () => {
+  for (const f of ["../index.html", "../review.html", "../README.md", "../src/config.js", "../src/engine.js", "../src/points-tasks.js", "../src/signals-ui.js", "../src/referral-tiers.js", "../src/referral.js", "../assumptions.json"]) {
+    const x = readFileSync(new URL(f, import.meta.url), "utf8");
+    ok(!BANNED_RE.test(x), "banned wording in " + f);
+  }
+  ok(!Object.keys(CONFIG).some(k => BANNED_RE.test(k))); eq(CONFIG.PLACEMENT_POINTS.length, 10);
+});
+t("How to Play wiring: tiles from howToPlayTasks(); referral tile uses REFERRAL_POLICY; prize + dates kept", () => {
   eq(SEASON.referral.l1Percent, 5); eq(SEASON.referral.l2Percent, 2.5); eq(SEASON.referral.welcomeCredits, 0);
   eq(SEASON.referral.capPointsPerSeason, 250000); eq(SEASON.referral.model, "referral-pct-v1");
   eq(HOW_TO_PLAY.inviteTitle, "Invite a friend");
-  ok(!("tiles" in HOW_TO_PLAY), "no hardcoded HOW_TO_PLAY tiles");
-  const h = readFileSync(new URL("../index.html", import.meta.url), "utf8");
-  const how = h.slice(h.indexOf("function renderHow"), h.indexOf("if (UI.signals)"));
-  ok(/SIGNALS\.baseCredits/.test(how) && /SIGNALS\.tierMultiplier/.test(how) && /SIGNALS\.outcomeBonus/.test(how), "tiles read SIGNALS");
-  ok(/SIGNALS\.maxSubmissionsPerDay/.test(how) && /SIGNALS\.maxPendingTotal/.test(how), "claim limits read SIGNALS");
-  ok(/referralTierHeadline\(REFERRAL_POLICY\)/.test(how) && /referralHowToCopy\(REFERRAL_POLICY\)/.test(how) && /referralRulesLines\(REFERRAL_POLICY\)/.test(how), "invite + rules read REFERRAL_POLICY");
-  ok(/refRules\.link/.test(how) && !/first signal is approved/.test(how), "rules: 30-day link line; no first-signal qualification line");
-  ok(/Points convert to Credits at the end of each season/.test(how), "conversion line");
-  ok(!/100 scoring points = 1 Credit/.test(how), "no 100:1 ratio in How to Play");
-  ok(!/500 pts|1,000 pts|1000 pts/.test(how), "no 100× multiplied display values");
-  ok(!/pending-tag|Pending owner decision/.test(how), "no pending tags");
-  ok(!/50 impressions/.test(how), "no impressions rule");
-  ok(!/qualifying_thread|notifications task|10 \/ 25 \/ 50/i.test(how), "old 10/25/50/5 tiles removed");
-  ok(!/one per target per day|one claim per target account per day/i.test(how), "no one-per-target-per-day");
-  ok(/Use your own X handle/.test(how) && /before payout/.test(how), "X handle rule");
-  ok(/Points start counting at launch/.test(how), "points start at launch");
-  ok(!/Credits start counting at launch/.test(how), "no Credits start line");
-  ok(!/convert into tokens at TGE/i.test(how), "no TGE sentence");
-  ok(!/link your X handle to your game profile/i.test(how), "no X-login implication");
-  ok(!/\+10 Credits|Referral Credits/.test(how), "How to Play referral copy uses points");
+  ok(/howToPlayTasks\(\)/.test(HOW_SRC) && /howToPlayRules\(\)/.test(HOW_SRC) && /pointsModelCopy\(\)/.test(HOW_SRC));
+  ok(/SIGNALS\.maxSubmissionsPerDay/.test(HOW_SRC) && /SIGNALS\.maxPendingTotal/.test(HOW_SRC));
+  ok(/referralTierHeadline\(REFERRAL_POLICY\)/.test(HOW_SRC) && /referralHowToCopy\(REFERRAL_POLICY\)/.test(HOW_SRC) && /referralRulesLines\(REFERRAL_POLICY\)/.test(HOW_SRC));
+  ok(/PRIZE_COPY/.test(HOW_SRC) && /Paid at the end of Season 1/.test(HOW_SRC) && /SEASON_WINDOW_COPY/.test(HOW_SRC));
+  ok(!/convert into tokens at TGE|at TGE/i.test(HOW_SRC), "no TGE");
+  ok(!/SIGNALS\.baseCredits|play-tiers">\$\{esc\(labels/.test(HOW_SRC), "no tier-multiplied tiles");
   eq(referralTierHeadline(), "5% + 2.5%");
   eq(referralHowToCopy(), "Share your referral link. You earn 5% of the points your invited friends earn from approved signals, and 2.5% of the points earned by players they invite. Referral points are capped at 250,000 per account per season and count toward your lifetime total only, never toward the Season 1 prize ranking.");
-  ok(!/10 \/ 5 \/ 2 \/ 1|half of what they earn|test max/.test(referralHowToCopy() + JSON.stringify(referralRulesLines()) + referralPanelCopy(1)), "no tiered-model copy left");
 });
-t("signalCredits: type × tier + capped outcome bonus; unknown/rejected = 0", () => {
-  eq(signalCredits("reply", "accepted"), 5); eq(signalCredits("reply", "strong"), 10); eq(signalCredits("reply", "outstanding"), 20);
+t("signalCredits: flat task points (tiers × 1) + capped bonus; legacy v1 rows keep v1 table; unknown = 0", () => {
+  eq(["accepted", "strong", "outstanding"].map(k => signalCredits("reply", k)), [10, 10, 10]);
+  eq(["accepted", "strong", "outstanding"].map(k => signalCredits("thread", k)), [50, 50, 50]);
   eq(signalCredits("quote", "accepted"), 4); eq(signalCredits("connect", "outstanding"), 24); eq(signalCredits("standalone", "accepted"), 2);
-  eq(signalCredits("reply", "accepted", { kolReplied: true }), 10);
   eq(signalCredits("discover", "accepted", { kolReplied: true, kolFollowed: true, directInterest: true, introduction: true }), 6 + 25);
-  eq(signalCredits("reply", "spam"), 0); eq(signalCredits("follow", "accepted"), 0);
+  eq(signalCredits("reply", "spam"), 0); eq(signalCredits("follow", "accepted"), 0); eq(signalCredits("notifications", "accepted"), 0);
 });
-t("signalToTask feeds the existing engine: approved strong reply = 1000 pts = 10 Credits; pending/rejected ignored", () => {
+t("signalToTask feeds the engine in points: approved strong reply = 10 points; thread = 50; pending/rejected ignored", () => {
   const rows = [
     signalToTask({ account: "@a", type: "reply", tier: "strong", date: "2026-12-03T10:00:00-05:00", status: "approved" }),
+    signalToTask({ account: "@a", type: "thread", tier: "accepted", date: "2026-12-03T10:30:00-05:00", status: "approved" }),
     signalToTask({ account: "@a", type: "quote", tier: "accepted", date: "2026-12-03T11:00:00-05:00", status: "pending" }),
     signalToTask({ account: "@b", type: "standalone", tier: "accepted", date: "2026-12-03T11:00:00-05:00", status: "rejected" })
   ].filter(Boolean);
-  eq(rows.length, 1);
+  eq(rows.length, 2);
   const b = E.baseEnergy(rows, { from: SEASON.start, to: SEASON.end });
-  eq(b.get("@a"), 1000); eq(b.get("@a") / CONFIG.POINTS_PER_BATTERY, 10);
+  eq(b.get("@a"), 60);
 });
 t("referral: legacy models marked legacy; referral-pct-v1 5% / 2.5% of approved points, cap 250,000 per season", () => {
   eq(CONFIG.REFERRAL.legacy, true);
@@ -406,25 +447,25 @@ t("referral: legacy models marked legacy; referral-pct-v1 5% / 2.5% of approved 
 t("PUBLIC_UI: signals + referral ON (owner approved Nov 13 2026); legacy local referral OFF", () => {
   eq(PUBLIC_UI.signals, true); eq(PUBLIC_UI.referral, true); eq(PUBLIC_UI.showReferral, false); // owner approved Nov 13 2026
 });
-t("Worker signal policy mirrors src/config.js SIGNALS; referral uses shared REFERRAL_TIERS", () => {
+t("Worker signal policy mirrors src/config.js SIGNALS (shared points-tasks module); referral uses shared REFERRAL_TIERS", () => {
   const w = readFileSync(new URL("../worker/src/signals/policy.js", import.meta.url), "utf8");
+  const c = readFileSync(new URL("../worker/src/claims/policy.js", import.meta.url), "utf8");
   const ui = readFileSync(new URL("../src/signals-ui.js", import.meta.url), "utf8");
-  ok(w.includes("baseCredits: Object.freeze({ reply: 5, quote: 4, connect: 6, discover: 6, standalone: 2 })"), "base");
-  ok(w.includes("tierMultiplier: Object.freeze({ accepted: 1, strong: 2, outstanding: 4 })"), "tiers");
-  ok(w.includes("outcomeBonus: Object.freeze({ kolReplied: 5, kolFollowed: 3, directInterest: 5, introduction: 15 })"), "bonus");
-  ok(w.includes("bonusCapPerSignal: 25"), "bonus cap");
+  ok(w.includes("src/points-tasks.js") && w.includes("basePoints: POINTS_TASKS_POLICY.claimPoints"), "Worker reads shared task points");
+  ok(w.includes("tierMultiplier: Object.freeze({ accepted: 1, strong: 1, outstanding: 1 })"), "tiers flat");
+  ok(w.includes("outcomeBonus: Object.freeze({ targetEngaged: POINTS_TASKS_POLICY.targetEngagementBonus })"), "bonus");
+  ok(w.includes('types: Object.freeze(["reply", "thread"])'), "types");
   ok(w.includes("maxSubmissionsPerDay: 5") && w.includes("maxPendingTotal: 10"), "submission limits");
-  ok(w.includes('version: "signals-policy-v1"') && w.includes("REFERRAL_POLICY = SHARED_REFERRAL_POLICY") && w.includes("src/referral-tiers.js"), "shared referral policy");
-  ok(!w.includes("referral-flat-v1"), "flat referral policy replaced");
-  eq(SIGNALS.policyVersion, "signals-policy-v1");
-  eq(SIGNALS.maxSubmissionsPerDay, 5);
-  eq(SIGNALS.maxPendingTotal, 10);
+  ok(w.includes('version: "signals-policy-v2"') && w.includes("REFERRAL_POLICY = SHARED_REFERRAL_POLICY") && w.includes("src/referral-tiers.js"), "shared referral policy");
+  ok(c.includes("src/points-tasks.js") && c.includes("depositPoints"), "Worker deposit formula shared");
+  eq(SIGNALS.policyVersion, "signals-policy-v2");
+  eq(SIGNALS.maxSubmissionsPerDay, 5); eq(SIGNALS.maxPendingTotal, 10); eq(SIGNALS.maxClaimsPerTargetAccountPerDay, 1);
   ok(ui.includes("Referral points (lifetime)") && ui.includes("Referral points this season") && ui.includes("referralPanelCopy"), "referral panel uses points");
   ok(!ui.includes("Referral Credits") && !/signal Credits|Credits are added|inviter earns Credits/.test(ui), "player copy says points, not Credits");
   ok(ui.includes("referralShareLink(SIGNALS.referralLinkBase, me.handle)"), "copy-my-link uses /referral/<handle>");
+  ok(ui.includes("target_daily_limit"), "per-target-account error message");
   ok(/lifetime total, not the Season/.test(referralPanelCopy(1)) && /30 days/.test(referralPanelCopy(1)) && /250,000/.test(referralPanelCopy(1)));
 });
-
 t("S9 wiring: season board/search use /v1/leaderboard only when signals flag or owner preview is on", () => {
   const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   const ui = readFileSync(new URL("../src/signals-ui.js", import.meta.url), "utf8");

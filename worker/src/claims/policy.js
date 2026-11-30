@@ -1,13 +1,15 @@
 /**
  * Server-authoritative season / treasury-buy policy (PROVISIONAL).
- * Mirrors src/config.js exp-v1; Worker is source of truth for claims.
+ * points-tasks-v1 (branch only): treasury deposit points = 5 × √USD, capped at 250 per player per season (sqrt-v1,
+ * replacing exp-v1). Formula constants come from the shared src/points-tasks.js. Worker is source of truth for claims.
  */
+import { POINTS_TASKS_POLICY, depositPoints } from "../../../src/points-tasks.js";
 
 export const POLICY = Object.freeze({
   version: "claims-policy-v1",
-  formulaVersion: "exp-v1",
-  capPoints: 250,
-  scaleUsd: 1000,
+  formulaVersion: POINTS_TASKS_POLICY.deposit.formulaVersion, // "sqrt-v1" (was "exp-v1")
+  capPoints: POINTS_TASKS_POLICY.deposit.capPointsPerSeason,  // 250
+  coefficient: POINTS_TASKS_POLICY.deposit.coefficient,      // 5
   seasonNumber: 1,
   // Owner-approved Season 1 schedule: Wed Dec 2 12:00 PM ET → Wed Dec 23 12:00 PM ET (owner postponement Nov 30 2026; was Nov 30 → Dec 21). Matches src/config.js SEASON.
   seasonStart: "2026-12-02T12:00:00-05:00",
@@ -37,16 +39,12 @@ export function toInstantMs(iso) {
   return t;
 }
 
-/** points = min(cap, round(cap * (1 - exp(-usd/scale)), 2)) */
+/** points = min(cap, round(coefficient × √usd, 2)) — 5 × √USD capped at 250. Non-finite / ≤ 0 ⇒ 0. */
 export function treasuryBuyPoints(usd, policy = POLICY) {
   const cap = Number(policy.capPoints) || 0;
-  const scale = Number(policy.scaleUsd) || 0;
-  const x = Number(usd);
-  if (!Number.isFinite(x) || x <= 0 || !(cap > 0) || !(scale > 0)) return 0;
-  const raw = cap * (1 - Math.exp(-x / scale));
-  if (!Number.isFinite(raw) || raw <= 0) return 0;
-  const rounded = Math.round(raw * 100) / 100;
-  return Math.min(cap, Math.max(0, rounded));
+  const coefficient = Number(policy.coefficient) || 0;
+  if (!(cap > 0) || !(coefficient > 0)) return 0;
+  return depositPoints(usd, { deposit: { coefficient, capPointsPerSeason: cap } });
 }
 
 export function classifyPurchaseTime(purchaseMs, policy = POLICY) {
@@ -117,7 +115,7 @@ export function publicConfig(env) {
     provisional: true,
     policyVersion: POLICY.version,
     formulaVersion: POLICY.formulaVersion,
-    formula: "points=min(250, round(250*(1-exp(-USD/1000)),2))",
+    formula: "points=min(250, round(5*sqrt(USD),2))",
     capPointsPerPlayerSeason: POLICY.capPoints,
     season: {
       number: POLICY.seasonNumber,

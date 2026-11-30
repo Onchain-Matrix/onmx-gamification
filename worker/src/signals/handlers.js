@@ -265,6 +265,14 @@ export async function handleSubmit(env, request, body) {
     const dupT = await env.DB.prepare(`SELECT 1 FROM signals WHERE player_id = ? AND target_key = ?`).bind(p.id, v.value.targetKey).first();
     if (dupT) return [409, { ok: false, error: "duplicate_target", note: "One signal per target post per player." }];
   }
+  // points-tasks-v1: one claim per target ACCOUNT per player per UTC day (on top of one claim per target post).
+  if (v.value.targetHandle) {
+    const sameAcct = await env.DB.prepare(`SELECT COUNT(*) AS n FROM signals WHERE player_id = ? AND target_handle = ? AND submitted_day = ?`)
+      .bind(p.id, v.value.targetHandle, day).first();
+    if ((Number(sameAcct?.n) || 0) >= SIGNAL_POLICY.maxClaimsPerTargetAccountPerDay) {
+      return [409, { ok: false, error: "target_daily_limit", limit: SIGNAL_POLICY.maxClaimsPerTargetAccountPerDay, note: "One claim per target account per day." }];
+    }
+  }
   const id = randomId(16);
   const now = new Date().toISOString();
   try {
@@ -279,7 +287,7 @@ export async function handleSubmit(env, request, body) {
     if (/UNIQUE/i.test(String(e && e.message))) return [409, { ok: false, error: "duplicate_signal" }];
     throw e;
   }
-  return [200, { ok: true, id, status: "pending", note: "Submitted for review. Credits are added only if a reviewer approves it." }];
+  return [200, { ok: true, id, status: "pending", note: "Submitted for review. Points are added only if a reviewer approves it." }];
 }
 
 export async function handleResolveRef(env, url) {
@@ -429,7 +437,7 @@ export async function adminApprove(env, id, body) {
   if (blocked) return blocked;
   const outcomes = cleanOutcomes(body.outcomes || {});
   const base = signalBaseCredits(row.signal_type, tier);
-  const bonus = signalBonusCredits(outcomes);
+  const bonus = signalBonusCredits(outcomes, row.signal_type);
   const now = new Date().toISOString();
   const note = String(body.note ?? "").slice(0, 500) || null;
   const upd = await env.DB.prepare(
@@ -473,7 +481,7 @@ export async function adminOutcomes(env, id, body) {
   const blocked = seasonGuard(env, row.season);
   if (blocked) return blocked;
   const outcomes = cleanOutcomes(body.outcomes || {});
-  const bonus = signalBonusCredits(outcomes);
+  const bonus = signalBonusCredits(outcomes, row.signal_type);
   const now = new Date().toISOString();
   await env.DB.batch([
     env.DB.prepare(`UPDATE signals SET outcomes_json = ?, bonus_credits = ? WHERE id = ?`).bind(JSON.stringify(outcomes), bonus, id),
@@ -509,8 +517,8 @@ export async function adminRevoke(env, id, body) {
   return [200, { ok: true, id, status: "rejected", referralReset: !!ref }];
 }
 
-const LOG_COLUMNS = ["Date", "Contributor", "X Handle", "Target Account", "Target Post URL", "Signal URL", "Signal Type", "Topic", "ONMX Mentioned?", "Why Relevant", "Quality", "Impressions", "Replies Generated", "Likes", "KOL Replied?", "KOL Followed?", "Outcome / Notes", "Reward Status"];
-const TYPE_LABEL = { reply: "Reply", quote: "Quote Post", connect: "Connect", discover: "Discover", standalone: "Standalone" };
+const LOG_COLUMNS = ["Date", "Contributor", "X Handle", "Target Account", "Target Post URL", "Signal URL", "Signal Type", "Topic", "ONMX Mentioned?", "Why Relevant", "Quality", "Impressions", "Replies Generated", "Likes", "Target Replied/Quoted?", "KOL Followed? (legacy)", "Outcome / Notes", "Reward Status"];
+const TYPE_LABEL = { reply: "Reply to a target", thread: "Qualifying thread", quote: "Quote Post (legacy)", connect: "Connect (legacy)", discover: "Discover (legacy)", standalone: "Standalone (legacy)" };
 const TOPIC_LABEL = { rwa: "RWA", bnb: "BNB", treasury: "Treasury", defi: "DeFi", stablecoin: "Stablecoin", credit: "Credit", macro: "Macro", tokenomics: "Tokenomics", data: "Data", other: "Other" };
 
 function csvCell(v) {
@@ -530,12 +538,12 @@ export async function adminCsv(env, url) {
     const o = r.outcomes || {};
     const flags = [o.directInterest && "Direct ONMX interest", o.introduction && "Introduction / partnership lead"].filter(Boolean).join("; ");
     const notes = [flags, o.notes, r.reviewerNote].filter(Boolean).join(" | ");
-    const reward = r.status === "approved" ? `Approved: ${r.credits} Credits` : r.status === "rejected" ? `Rejected: ${r.rejectReason || ""}` : "Pending review";
+    const reward = r.status === "approved" ? `Approved: ${r.credits} points` : r.status === "rejected" ? `Rejected: ${r.rejectReason || ""}` : "Pending review";
     lines.push([
       r.submittedAt.slice(0, 10), r.handle.slice(1), r.handle, r.targetHandle || "", r.targetUrl || "", r.signalUrl || "",
       TYPE_LABEL[r.type] || r.type, TOPIC_LABEL[r.topic] || r.topic, yn(r.onmxMentioned), r.why,
       r.status === "approved" ? (r.tier || "") : r.status, o.impressions ?? "", o.repliesGenerated ?? "", o.likes ?? "",
-      r.outcomes ? yn(o.kolReplied) : "", r.outcomes ? yn(o.kolFollowed) : "", notes, reward,
+      r.outcomes ? yn(o.targetEngaged || o.kolReplied) : "", r.outcomes ? yn(o.kolFollowed) : "", notes, reward,
     ].map(csvCell).join(","));
   }
   return lines.join("\r\n") + "\r\n";

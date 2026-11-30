@@ -1,7 +1,7 @@
 {
  "summary": {
-  "total": 62,
-  "passed": 62,
+  "total": 71,
+  "passed": 71,
   "failed": 0,
   "engine": "provisional-0.1 (UNAPPROVED)"
  },
@@ -91,7 +91,7 @@
    "pass": true
   },
   {
-   "name": "F1 points top10 and championship sums",
+   "name": "placement points top10 and championship sums",
    "pass": true
   },
   {
@@ -191,7 +191,7 @@
    "pass": true
   },
   {
-   "name": "treasuryBuyPoints continuous exp-v1: cap 250, 2dp, finite",
+   "name": "treasury deposit sqrt-v1: 5 × √USD, 2dp, cap 250 per season (reached at $2,500), finite",
    "pass": true
   },
   {
@@ -211,19 +211,55 @@
    "pass": true
   },
   {
-   "name": "Matrix Signals tasks replace the five legacy tasks; ids/labels/descriptions; points = accepted Credits × 100",
+   "name": "points-tasks-v1: submittable tasks are reply (10 points) + qualifying thread (50 points); legacy kept separately",
    "pass": true
   },
   {
-   "name": "How to Play tiles read live SIGNALS values; referral tile uses REFERRAL_POLICY",
+   "name": "task value: reply to a target = 10 points",
    "pass": true
   },
   {
-   "name": "signalCredits: type × tier + capped outcome bonus; unknown/rejected = 0",
+   "name": "task value: target engagement bonus = +25 points, replies only",
    "pass": true
   },
   {
-   "name": "signalToTask feeds the existing engine: approved strong reply = 1000 pts = 10 Credits; pending/rejected ignored",
+   "name": "task value: qualifying thread = 50 points",
+   "pass": true
+  },
+  {
+   "name": "task value: notifications = 5 points, PENDING (not claimable, not a signal type)",
+   "pass": true
+  },
+  {
+   "name": "task value: treasury deposit = 5 × √(USD deposited) points, capped at 250 per season",
+   "pass": true
+  },
+  {
+   "name": "PENDING items: notifications tile + outside-follower impressions rule carry the Pending owner decision tag",
+   "pass": true
+  },
+  {
+   "name": "rules: handle tied to profile, target floors, distinct thread replies, claim limits, Referee fake-account checks",
+   "pass": true
+  },
+  {
+   "name": "no Credits in task reward labels; Credits only in the season-end conversion + championship copy",
+   "pass": true
+  },
+  {
+   "name": "no banned motorsport-points wording anywhere public (page, src, review, README, assumptions)",
+   "pass": true
+  },
+  {
+   "name": "How to Play wiring: tiles from howToPlayTasks(); referral tile uses REFERRAL_POLICY; prize + dates kept",
+   "pass": true
+  },
+  {
+   "name": "signalCredits: flat task points (tiers × 1) + capped bonus; legacy v1 rows keep v1 table; unknown = 0",
+   "pass": true
+  },
+  {
+   "name": "signalToTask feeds the engine in points: approved strong reply = 10 points; thread = 50; pending/rejected ignored",
    "pass": true
   },
   {
@@ -235,7 +271,7 @@
    "pass": true
   },
   {
-   "name": "Worker signal policy mirrors src/config.js SIGNALS; referral uses shared REFERRAL_TIERS",
+   "name": "Worker signal policy mirrors src/config.js SIGNALS (shared points-tasks module); referral uses shared REFERRAL_TIERS",
    "pass": true
   },
   {

@@ -85,7 +85,7 @@ async function submit(worker, key, handle, over = {}) {
       topic: "rwa",
       why: "Thread on RWA allocation; added a treasury allocation question.",
       signalUrl: `https://x.com/${handle}/status/${sid()}`,
-      targetUrl: over.targetUrl || `https://x.com/BNBCHAIN/status/${sid()}`,
+      targetUrl: over.targetUrl || `https://x.com/target_${seq + 1}/status/${sid()}`,
       onmxMentioned: true,
       ...over,
     },

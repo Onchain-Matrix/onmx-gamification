@@ -16,7 +16,7 @@ Static, GitHub-Pages-deployed contributor Credits leaderboard + dry-run simulati
 ## Contents
 | Path | What |
 |---|---|
-| `index.html` | Dashboard: ranks 1–100, X link, score, classification, recognition reward, gap to #1 / person ahead / chosen target rank + next step; separate **championship standings** (F1 points) and **race results** tabs; treasury index tab. Runs `src/engine.js` in the browser. |
+| `index.html` | Dashboard: ranks 1–100, X link, score, classification, recognition reward, gap to #1 / person ahead / chosen target rank + next step; separate **championship standings** (sample placement points; ranking method pending) and **race results** tabs; treasury index tab. Runs `src/engine.js` in the browser. |
 | `src/engine.js` | The single shared scoring engine (dashboard **and** simulation import this same file). |
 | `src/config.js`, `assumptions.json` | Provisional parameters (assumptions, commented). |
 | `data/sample-*.json` | **SYNTHETIC** fake accounts (`sample_syn_####`), tasks, inflows, races. Not real members. |
@@ -31,14 +31,14 @@ Run: `node tests/run.mjs && node sim/run.mjs` (Node ≥ 18, no dependencies). Pr
 - **Energy** from real contribution tasks (`TASK_WEIGHTS`); effort ≤ 0 ⇒ 0. No follows/RTs/joins scored.
 - **Final = Energy × Seed band multiplier** (bands $10/$1k/$10k/$100k from brainstorm; multipliers are placeholders). 0 energy ⇒ 0.
 - **Races** (14 days assumed) score own energy × multiplier + bounded **head start** (winner: min(5% of own prior-race score, 50); Seed: +20; total cap 60; next race only; 0 if no own effort).
-- **Championship** = F1 points (25-18-15-12-10-8-6-4-2-1) summed across races. Shown separately from race standings.
+- **Championship** (sample engine only) = placement points (25-18-15-12-10-8-6-4-2-1) summed across races. Public championship ranking method is PENDING owner decision. Shown separately from race standings.
 - **Referrals**: one referrer, binds once; self/duplicate/cycle rejected; 10% L1 / 5% L2 of referee's *base* energy; no L3+; **airdrop-only** — never race/championship, never Seed-amplified; credit unlocks 50% at day 30 and 50% at day 60 only if referee still active.
 - **Decay**: hoarded balance −2%/day after 7 idle days. (Implemented and tested; leaderboard currently ranks *earned* energy — whether decay hits rank is OPEN.)
 - **Treasury index**: f(**cumulative raised** = sum of positive inflows), never wallet balance; floor 100, +1% of cumulative raised, cap 100,000; unitless.
 
 ## Open decisions / assumptions (NOT final)
 1. Visibility: everyone vs opt-in — **unresolved**; exporter blocks.
-2. All weights, multipliers, head-start sizes, decay rate, gate split, F1 table, class thresholds, treasury curve.
+2. All weights, multipliers, head-start sizes, decay rate, gate split, placement-points table, class thresholds, treasury curve.
 3. Race length (14 d) and count (10).
 4. Whether decay applies to rank or only to spendable balance; whether energy is "spent" on races.
 5. Whether `seedUsd` may be stored in the roster at all (used only for band; never displayed).

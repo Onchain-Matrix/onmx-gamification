@@ -118,7 +118,7 @@ export function scoreRace(race, tasks, accounts, prevRows, cfg = CONFIG) {
     const hs = own > 0 ? headStart(prevRank.get(a.account), cfg) : 0; // placement uses prev rank only => cannot compound
     rows.push({ account: a.account, own, headStart: hs, score: Math.min(own + hs, cfg.MAX_VALUE) });
   }
-  rankSort(rows).forEach((r, i) => { r.rank = i + 1; r.points = r.score > 0 ? (cfg.F1_POINTS[i] || 0) : 0; });
+  rankSort(rows).forEach((r, i) => { r.rank = i + 1; r.points = r.score > 0 ? (cfg.PLACEMENT_POINTS[i] || 0) : 0; });
   return rows;
 }
 

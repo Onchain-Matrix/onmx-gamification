@@ -100,8 +100,11 @@ function fakeRpcFetch(purchaser, opts = {}) {
 }
 
 describe("policy + decoder", () => {
-  it("exp-v1 + prelaunch + next season", () => {
-    expect(treasuryBuyPoints(1000)).toBeCloseTo(158.03, 2);
+  it("sqrt-v1 (5 × √USD, cap 250) + prelaunch + next season", () => {
+    expect(treasuryBuyPoints(1000)).toBeCloseTo(158.11, 2);
+    expect([0, -1, NaN, 1, 4, 100, 2499, 2500, 1e9].map((x) => treasuryBuyPoints(x))).toEqual([0, 0, 0, 5, 10, 50, 249.95, 250, 250]);
+    expect(POLICY.formulaVersion).toBe("sqrt-v1");
+    expect(POLICY.capPoints).toBe(250);
     expect(classifyPurchaseTime(Date.parse("2026-11-01T12:00:00-05:00")).status).toBe("unassigned");
     const c = classifyPurchaseTime(Date.parse("2026-12-02T12:00:00-05:00"));
     expect(resolveAwardSeason({ classification: c, existingCurrentSeasonClaims: 1 }).awardSeason).toBe(2);
@@ -321,9 +324,9 @@ describe("API security + claims", () => {
     });
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.claim.pointsRaw).toBeCloseTo(158.03, 2);
+    expect(body.claim.pointsRaw).toBeCloseTo(158.11, 2);
     expect(body.claim.awardSeason).toBe(1);
-    expect(body.claim.formulaVersion).toBe("exp-v1");
+    expect(body.claim.formulaVersion).toBe("sqrt-v1");
 
     // duplicate receipt
     const dup = await fetchWorker("/v1/claims/receipt", {

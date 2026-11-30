@@ -3,6 +3,8 @@
 // Edit the SEASON block below as the single source for season dates, prizes, referrals, and task points.
 
 import { REFERRAL_POLICY, REFERRAL_TIERS } from "./referral-tiers.js";
+import { POINTS_TASKS_POLICY, depositPoints } from "./points-tasks.js";
+export { POINTS_TASKS_POLICY, depositPoints, depositCapUsd, pointsToCredits, howToPlayTasks, howToPlayRules, pointsModelCopy } from "./points-tasks.js";
 export { REFERRAL_POLICY, REFERRAL_TIERS, capReferralGrant, referralL1Points, referralL2Points, referralTierHeadline, referralTierRangeLabel, referralHowToCopy, referralPanelCopy, referralRulesLines, formatPoints } from "./referral-tiers.js";
 
 /** Single editable season/campaign block. Bump number/start/end for Season 2+; never retie lifetimeStart. */
@@ -24,21 +26,25 @@ export const SEASON = Object.freeze({
     // PROPOSED (not final): separate USD growth = growthPct × cumulative raised USD. Not converted to BNB here.
     growthPctOfRaisedUsd: 0.01
   }),
-  // MATRIX SIGNALS player tasks (owner approved Nov 13 2026; shown publicly while PUBLIC_UI.signals is true).
-  // points = scoring points for ONE approved signal at the "accepted" tier (100 points = 1 Credit).
-  // Engine compatibility: an approved signal becomes a task row { type: id, effort: tierMultiplier } ⇒ points × multiplier.
-  // Credits are granted only by a reviewer approving the submission in the Worker — never self-awarded.
+  // PLAYER TASKS — points-tasks-v1 (PROVISIONAL; owner-reviewed Nov 13 2026 list, every value in POINTS; branch only).
+  // points = POINTS for ONE approved claim (flat; reviewer tiers no longer multiply). Values come from src/points-tasks.js.
+  // Engine compatibility: an approved claim becomes a task row { type: id, effort: 1 } ⇒ points.
+  // Points are granted only by a reviewer approving the submission in the Worker — never self-awarded.
+  // The target engagement bonus (+25), notifications task (PENDING) and treasury deposit (5 × √USD, cap 250) are listed
+  // in How to Play via howToPlayTasks(); only reply + thread are submittable signal types.
   tasks: Object.freeze([
-    Object.freeze({ id: "signal_reply", label: "Reply", points: 500,
-      desc: "Read the whole thread first, then reply with a useful thought, question or second-order point in your own words. Mention @Onchain_Matrix only if it genuinely adds to the conversation." }),
-    Object.freeze({ id: "signal_quote", label: "Quote post", points: 400,
-      desc: "Quote a relevant post when you can add a stronger thesis for your own followers. Contribute first, mention second, never copy a script." }),
-    Object.freeze({ id: "signal_connect", label: "Connect", points: 600,
-      desc: "When someone is actively asking for a treasury, RWA or onchain-finance solution, partner or expert, introduce Onchain Matrix and explain briefly why it fits." }),
-    Object.freeze({ id: "signal_discover", label: "Discover", points: 600,
-      desc: "Report an account, protocol, partnership or industry discussion the team should approach. No public reply needed — tell us who it is and why it matters." }),
-    Object.freeze({ id: "signal_standalone", label: "Standalone post", points: 200,
-      desc: "Write an original post about an idea Onchain Matrix is working on, in your own words. Lower priority than joining a live conversation." })
+    Object.freeze({ id: "signal_reply", label: "Reply to a target", points: POINTS_TASKS_POLICY.claimPoints.reply,
+      desc: "Reply to a qualifying target account with something useful, in your own words. Mention @Onchain_Matrix only when it fits." }),
+    Object.freeze({ id: "signal_thread", label: "Qualifying thread", points: POINTS_TASKS_POLICY.claimPoints.thread,
+      desc: "An original thread about Onchain Matrix that passes review. Replies to it must come from distinct accounts." })
+  ]),
+  // LEGACY v1 signal types (no longer submittable). Points per approved claim at the old "accepted" tier, kept so rows
+  // submitted before a cutover still score (engine effort = old tier multiplier).
+  legacySignalTasks: Object.freeze([
+    Object.freeze({ id: "signal_quote", label: "Quote post (legacy)", points: 4 }),
+    Object.freeze({ id: "signal_connect", label: "Connect (legacy)", points: 6 }),
+    Object.freeze({ id: "signal_discover", label: "Discover (legacy)", points: 6 }),
+    Object.freeze({ id: "signal_standalone", label: "Standalone post (legacy)", points: 2 })
   ]),
   // LEGACY player tasks (replaced by Matrix Signals). Kept so older fixtures/sim still score; shown on the public page
   // only while PUBLIC_UI.signals is false (so the live page does not change until the owner flips the flag).
@@ -65,19 +71,16 @@ export const SEASON = Object.freeze({
     earnOn: REFERRAL_POLICY.earnOn,
     campaignId: "onmx-campaign"
   }),
-  // PROPOSED / PROVISIONAL treasury buy-in bonus (raw SCORING POINTS, not Credits).
-  // Continuous bounded formula (no bracket cliffs): points = cap * (1 - exp(-USD / scaleUsd)),
-  // then round to 2 decimals, clamp [0, cap]. Cap is per player per season.
+  // PROVISIONAL treasury deposit task (POINTS, not Credits) — points-tasks-v1 sqrt-v1 (replaces exp-v1):
+  // points = 5 × √(USD deposited), rounded to 2 decimals, capped at 250 points per player per season (cap reached at $2,500).
   // Claim is frozen ONCE at purchase (see freezeTreasuryBuyClaim). Later config/fund changes do NOT retro-score.
-  // Additional purchases in the same season do NOT raise the current claim — they queue for the NEXT configured season
-  // as a distinct claim (new tx id). No verified purchase feed / identity linking is live yet.
+  // No verified deposit feed / identity linking is live yet (grants OFF).
   treasuryBuy: Object.freeze({
     status: "proposed", // not final owner terms
-    formulaVersion: "exp-v1",
-    capPoints: 250, // max raw scoring points / player / season
-    scaleUsd: 1000, // adjustable; larger ⇒ slower approach to cap
+    formulaVersion: POINTS_TASKS_POLICY.deposit.formulaVersion,
+    capPoints: POINTS_TASKS_POLICY.deposit.capPointsPerSeason, // max points / player / season
+    coefficient: POINTS_TASKS_POLICY.deposit.coefficient,
     minUsd: 0, // formula defined for usd > 0; non-finite / <=0 ⇒ 0
-    // INTEGRATION: ranking destination undecided — schedule + pure helpers only until verification backend exists.
   })
 });
 
@@ -97,55 +100,74 @@ export const PUBLIC_UI = Object.freeze({
 });
 
 /**
- * MATRIX SIGNALS credit table (owner approved Nov 13 2026). Mirrors worker/src/signals/policy.js (Worker is authoritative).
- * Credits for one APPROVED signal = base[type] × tierMultiplier[tier] + capped outcome bonus. Rejected / low-quality / spam = 0.
+ * MATRIX SIGNALS point table — points-tasks-v1 (PROVISIONAL). Mirrors worker/src/signals/policy.js (Worker is authoritative).
+ * Points for one APPROVED claim = flat task points (reply 10, thread 50) + target engagement bonus (+25, replies only).
+ * Reviewer tiers are quality labels only (× 1). Rejected / low-quality / spam = 0.
  */
+const LEGACY_SIGNALS_V1 = Object.freeze({
+  basePoints: Object.freeze({ quote: 4, connect: 6, discover: 6, standalone: 2 }),
+  tierMultiplier: Object.freeze({ accepted: 1, strong: 2, outstanding: 4 }),
+  outcomeBonus: Object.freeze({ kolReplied: 5, kolFollowed: 3, directInterest: 5, introduction: 15 }),
+  bonusCapPerSignal: 25
+});
 export const SIGNALS = Object.freeze({
-  status: "approved", // owner approved Nov 13 2026
-  policyVersion: "signals-policy-v1",
+  status: "provisional", // points-tasks-v1 — awaiting owner approval
+  policyVersion: "signals-policy-v2",
+  tasksVersion: POINTS_TASKS_POLICY.version,
   apiBase: "https://onmx-gamification-claims.onmx.workers.dev",
   // Share links: <referralLinkBase><handle>. Worker route on workers.dev until onchainmatrix.com/referral/* is routed to it.
   referralLinkBase: "https://onmx-gamification-claims.onmx.workers.dev/referral/",
-  baseCredits: Object.freeze({ reply: 5, quote: 4, connect: 6, discover: 6, standalone: 2 }),
-  tierMultiplier: Object.freeze({ accepted: 1, strong: 2, outstanding: 4 }),
-  outcomeBonus: Object.freeze({ kolReplied: 5, kolFollowed: 3, directInterest: 5, introduction: 15 }),
-  bonusCapPerSignal: 25,
+  basePoints: POINTS_TASKS_POLICY.claimPoints,
+  types: Object.freeze(["reply", "thread"]),
+  tierMultiplier: Object.freeze({ accepted: 1, strong: 1, outstanding: 1 }),
+  outcomeBonus: Object.freeze({ targetEngaged: POINTS_TASKS_POLICY.targetEngagementBonus }),
+  bonusAppliesTo: POINTS_TASKS_POLICY.targetEngagementAppliesTo,
+  bonusCapPerSignal: POINTS_TASKS_POLICY.targetEngagementBonus,
+  legacy: LEGACY_SIGNALS_V1,
   maxSubmissionsPerDay: 5,
   maxPendingTotal: 10,
+  maxClaimsPerTargetAccountPerDay: POINTS_TASKS_POLICY.claimLimits.perTargetAccountPerDay,
   topics: Object.freeze(["rwa", "bnb", "treasury", "defi", "stablecoin", "credit", "macro", "tokenomics", "data", "other"])
 });
 
-/** Credits for one approved signal (pure). Unknown type/tier ⇒ 0. */
+/** Points for one approved claim (pure). Unknown type/tier ⇒ 0. Mirrors Worker signalBaseCredits + signalBonusCredits. */
 export function signalCredits(type, tier, outcomes = {}, sig = SIGNALS) {
-  const b = sig.baseCredits[type], m = sig.tierMultiplier[tier];
-  if (!b || !m) return 0;
+  if (!sig.tierMultiplier[tier]) return 0;
+  const o = outcomes || {};
+  const flat = sig.basePoints[type];
+  if (flat) {
+    let bonus = 0;
+    if (sig.bonusAppliesTo.includes(type)) for (const [k, v] of Object.entries(sig.outcomeBonus)) if (o[k] === true) bonus += v;
+    return flat * sig.tierMultiplier[tier] + Math.min(bonus, sig.bonusCapPerSignal);
+  }
+  const L = sig.legacy, lb = L.basePoints[type], lm = L.tierMultiplier[tier];
+  if (!lb || !lm) return 0;
   let bonus = 0;
-  for (const [k, v] of Object.entries(sig.outcomeBonus)) if (outcomes && outcomes[k] === true) bonus += v;
-  return b * m + Math.min(bonus, sig.bonusCapPerSignal);
+  for (const [k, v] of Object.entries(L.outcomeBonus)) if (o[k] === true) bonus += v;
+  return lb * lm + Math.min(bonus, L.bonusCapPerSignal);
 }
+/** Alias with the unit in the name. */
+export const signalPoints = signalCredits;
 
-/** Map an APPROVED Worker signal to an engine task row (base Credits only; bonuses/referrals are separate ledger rows). */
+/** Map an APPROVED Worker signal to an engine task row (claim points only; bonuses/referrals are separate ledger rows). */
 export function signalToTask({ account, type, tier, date, status }, sig = SIGNALS) {
   if (status !== "approved") return null;
-  const m = sig.tierMultiplier[tier];
-  if (!m || !sig.baseCredits[type]) return null;
-  return { account, type: "signal_" + type, effort: m, date };
+  if (sig.basePoints[type] && sig.tierMultiplier[tier]) return { account, type: "signal_" + type, effort: sig.tierMultiplier[tier], date };
+  const lm = sig.legacy.tierMultiplier[tier];
+  if (sig.legacy.basePoints[type] && lm) return { account, type: "signal_" + type, effort: lm, date };
+  return null;
 }
 
 /**
- * How to Play display labels. Tile values are read from SIGNALS / SEASON at render
- * time (display only). Do not hardcode the Credit table here, and do not treat
- * this object as a second scoring source — Worker policy.js stays authoritative.
+ * How to Play display labels. Task tiles come from howToPlayTasks() (src/points-tasks.js); do not hardcode values here,
+ * and do not treat this object as a second scoring source — Worker policy.js stays authoritative.
  */
 export const HOW_TO_PLAY = Object.freeze({
   inviteTitle: "Invite a friend",
+  pendingTag: "Pending owner decision",
+  provisionalNote: "Task values and rules are provisional.",
   tierLabels: Object.freeze({ accepted: "Accepted", strong: "Strong", outstanding: "Outstanding" }),
-  outcomeLabels: Object.freeze({
-    kolReplied: "KOL replied",
-    kolFollowed: "KOL followed",
-    directInterest: "direct interest",
-    introduction: "introduction"
-  })
+  outcomeLabels: Object.freeze({ targetEngaged: "Target replied to or quoted your reply" })
 });
 
 /** Public prize line (owner decision Nov 13 2026). Single place to edit the visible prize copy. Never pair with a Credits→airdrop rate. */
@@ -210,8 +232,8 @@ export function cumulativeChampionship(history = SEASON_HISTORY, nowMs = Date.no
 }
 
 
-// Signal tasks + legacy tasks (legacy kept so old fixtures/sim still score).
-const TASK_WEIGHTS = Object.freeze(Object.fromEntries([...SEASON.legacyTasks, ...SEASON.tasks].map(t => [t.id, t.points])));
+// Signal tasks + legacy tasks (legacy kept so old fixtures/sim still score). All values are POINTS.
+const TASK_WEIGHTS = Object.freeze(Object.fromEntries([...SEASON.legacyTasks, ...SEASON.legacySignalTasks, ...SEASON.tasks].map(t => [t.id, t.points])));
 
 export const CONFIG = Object.freeze({
   version: "provisional-0.1 (UNAPPROVED)",
@@ -229,10 +251,11 @@ export const CONFIG = Object.freeze({
   REFERRAL_TIERS: REFERRAL_POLICY,
   REFERRAL_POLICY,
   GATES: [ { day: 30, share: 0.5 }, { day: 60, share: 0.5 } ],
-  F1_POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1],
+  // Sample/sim race placement points (internal engine helper only; not a public championship rule — ranking method PENDING).
+  PLACEMENT_POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1],
   // Next-round head start (raw scoring points): #1–5 +25, #6–10 +15, #11–20 +5; #21+ 0. = 0.25/0.15/0.05 Credits at 100 pts/Credit.
   HEADSTART: { placement: [25, 25, 25, 25, 25, 15, 15, 15, 15, 15, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5] },
-  // Display only: 100 raw scoring points = 1 Credit. Not an airdrop/token rate. Key name kept for compatibility.
+  // Season-end conversion: 100 points = 1 Credit. Not an airdrop/token rate. Key name kept for compatibility.
   POINTS_PER_BATTERY: 100,
   TREASURY_CURVE: { floor: 100, pct: 0.01, cap: 100000 },
   CLASSES: [ { min: 2000, name: "Architect" }, { min: 1200, name: "Node" }, { min: 600, name: "Verifier" }, { min: 1, name: "Signal" }, { min: 0, name: "Unranked" } ],
@@ -258,19 +281,15 @@ export function inHalfOpenWindow(iso, from, to) {
 }
 
 /**
- * PROPOSED continuous buy-in points: cap * (1 - exp(-usd/scaleUsd)), 2dp, clamped to [0, cap].
- * Never uses Seed multipliers. Not Credits (100 pts = 1 Credit only for display).
+ * PROVISIONAL treasury deposit points (sqrt-v1): 5 × √USD, 2dp, capped at 250 per player per season.
+ * Never uses Seed multipliers. Points, not Credits.
  */
 export function treasuryBuyPoints(usd, season = SEASON) {
   const tb = season.treasuryBuy || {};
   const cap = Number(tb.capPoints) || 0;
-  const scale = Number(tb.scaleUsd) || 0;
-  const x = Number(usd);
-  if (!Number.isFinite(x) || x <= 0 || !(cap > 0) || !(scale > 0)) return 0;
-  const raw = cap * (1 - Math.exp(-x / scale));
-  if (!Number.isFinite(raw) || raw <= 0) return 0;
-  const rounded = Math.round(raw * 100) / 100;
-  return Math.min(cap, Math.max(0, rounded));
+  const coefficient = Number(tb.coefficient) || 0;
+  if (!(cap > 0) || !(coefficient > 0)) return 0;
+  return depositPoints(usd, { deposit: { coefficient, capPointsPerSeason: cap } });
 }
 
 /** Proposed prize growth in USD (not BNB): growthPct × cumulativeRaisedUsd. */
