@@ -35,22 +35,16 @@ t("gate across leap day (2028-02-29) uses UTC day count", () => eq(E.gateShare("
 t("referral energy excluded from race/championship", () => { const accounts = [acc("A"), acc("B")];
   const tasks = [{ account: "A", type: "receipt_check", effort: 1, date: "2026-10-02" }, { account: "B", type: "receipt_check", effort: 2, date: "2026-10-02" }];
   const rows = E.scoreRace({ id: "R", from: "2026-10-01", to: "2026-10-15" }, tasks, accounts, null); eq(rows[0].account, "B"); eq(rows.find(r => r.account === "A").score, 10); });
-t("head start: +25 #1-5, +15 #6-10, +5 #11-20, 0 #21+/none (raw scoring points)", () => { eq([1,4,5,6,9,10,11,15,20,21,100,0,null,undefined].map(r => E.headStart(r)), [25,25,25,15,15,15,5,5,5,0,0,0,0,0]); eq([25,15,5].map(p => p / CONFIG.POINTS_PER_BATTERY), [0.25,0.15,0.05]); });
+t("head start removed (owner Dec 1 2026): headStart() is 0 for every placement; empty table", () => { eq([1,4,5,6,9,10,11,15,20,21,100,0,null,undefined].map(r => E.headStart(r)), Array(14).fill(0)); eq(CONFIG.HEADSTART.placement, []); });
 t("credit display: 100 points = 1 credit", () => { eq(CONFIG.POINTS_PER_BATTERY, 100); eq([1400,3180,150,0,1,2453].map(v => v / CONFIG.POINTS_PER_BATTERY), [14,31.8,1.5,0,0.01,24.53]); });
-t("head start: first round none; next round from prev placement only; no compounding; Seed gives no head start", () => {
+t("head start removed: no round ever gets a head start; round score = own score", () => {
   const accounts = Array.from({ length: 12 }, (_, i) => acc("A" + String(i).padStart(2, "0"), i === 11 ? 1e6 : 0)); const races = [1, 2, 3].map(i => ({ id: "R" + i, from: `2026-10-${String(i * 10 - 9).padStart(2, "0")}`, to: `2026-10-${String(i * 10 + 1).padStart(2, "0")}` }));
   const tasks = []; for (const r of races) accounts.forEach((a, i) => tasks.push({ account: a.account, type: "receipt_check", effort: 100 - i * 5, date: r.from.replace(/\d\d$/, d => String(+d + 1).padStart(2, "0")) }));
-  const c = E.championship(races, tasks, accounts); const r1 = c.results[0].rows, r2 = c.results[1].rows, r3 = c.results[2].rows;
-  ok(r1.every(x => x.headStart === 0), "no head start in first round");
-  for (const p of r1) eq(r2.find(x => x.account === p.account).headStart, E.headStart(p.rank), "R2 hs from R1 rank " + p.rank);
-  eq(r1.slice(0, 10).map(p => r2.find(x => x.account === p.account).headStart), [25,25,25,25,25,15,15,15,15,15]); eq(r1.slice(10, 12).map(p => r2.find(x => x.account === p.account).headStart), [5,5]);
-  for (const p of r2) eq(r3.find(x => x.account === p.account).headStart, E.headStart(p.rank), "R3 hs from R2 rank only (no carry)");
-  ok(Math.max(...c.results.flatMap(r => r.rows.map(x => x.headStart))) <= 25); });
+  const c = E.championship(races, tasks, accounts);
+  for (const r of c.results) for (const x of r.rows) { eq(x.headStart, 0); eq(x.score, Math.min(x.own, CONFIG.MAX_VALUE)); } });
 t("head start zero when no own effort (never a free win)", () => { const rows = E.scoreRace({ id: "R", from: "2026-10-01", to: "2026-10-15" }, [], [acc("A", 1e6)], [{ account: "A", own: 1000, score: 1000, rank: 1 }]); eq(rows[0].score, 0); eq(rows[0].points, 0); eq(rows[0].headStart, 0); });
-t("sample data: round 2 head starts = 25 (top5) / 15 (6-10) / 5 (11-20) from round 1", () => { const R = JSON.parse(readFileSync(new URL("../data/sample-roster.json", import.meta.url))), T = JSON.parse(readFileSync(new URL("../data/sample-tasks.json", import.meta.url))), TR = JSON.parse(readFileSync(new URL("../data/sample-treasury.json", import.meta.url)));
-  const c = E.championship(TR.races, T.tasks, R.accounts); const [r1, r2] = c.results.map(r => r.rows); ok(r1.every(x => x.headStart === 0));
-  const own2 = new Set(r2.filter(x => x.own > 0).map(x => x.account)); for (const p of r1) eq(r2.find(x => x.account === p.account).headStart, own2.has(p.account) && p.own > 0 ? E.headStart(p.rank) : 0, p.account);
-  eq(E.headStart(r1[2].rank), 25, "rank 3 non-zero"); if (r1[10]) eq(E.headStart(r1[10].rank), 5, "rank 11 = +5"); if (r1[20]) eq(E.headStart(r1[20].rank), 0, "rank 21 = 0"); });
+t("sample data: no head starts in any round", () => { const R = JSON.parse(readFileSync(new URL("../data/sample-roster.json", import.meta.url))), T = JSON.parse(readFileSync(new URL("../data/sample-tasks.json", import.meta.url))), TR = JSON.parse(readFileSync(new URL("../data/sample-treasury.json", import.meta.url)));
+  const c = E.championship(TR.races, T.tasks, R.accounts); ok(c.results.every(r => r.rows.every(x => x.headStart === 0))); });
 t("placement points top10 and championship sums", () => { const accounts = Array.from({ length: 12 }, (_, i) => acc("A" + String(i).padStart(2, "0")));
   const tasks = accounts.map((a, i) => ({ account: a.account, type: "receipt_check", effort: 12 - i, date: "2026-10-02" }));
   const c = E.championship([{ id: "R1", from: "2026-10-01", to: "2026-10-15" }], tasks, accounts); eq(c.results[0].rows.map(r => r.points), [25, 18, 15, 12, 10, 8, 6, 4, 2, 1, 0, 0]); eq(c.standings[0].points, 25); });
@@ -181,14 +175,14 @@ t("toInstantMs / inHalfOpenWindow: date-only=noon-05; exact noon start; 11:59:59
   const sea = E.baseEnergy(tk, { from: SEASON.start, to: SEASON.end });
   eq(sea.get("@u"), 20); // two tasks × 10
 });
-t("index: launch-clean copy (no sample/provisional wording), PRIZE_COPY, bar start copy, headstart +5, pager, no battery", () => {
+t("index: launch-clean copy (no sample/provisional wording), PRIZE_COPY, bar start copy, no head start, pager, no battery", () => {
   const h = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   ok(!/sample preview|Synthetic sample|provisional rules|Sample data/i.test(h), "no sample-preview / provisional visitor copy");
   ok(/PRIZE_COPY/.test(h) && !/usdIllustrative|bandHi|\b1 BNB\b/.test(h), "prize via PRIZE_COPY only; no 1 BNB / band");
   ok(/SEASON_WINDOW_COPY/.test(h) && /starts \$\{seasonStartShort\}/.test(h), "upcoming season window copy");
   ok(/counting begins/.test(h));
   ok(/How to Play/.test(h) && /Rules — read before you claim/.test(h) && /play-tiles/.test(h), "How to Play + Rules card");
-  ok(/\+5/.test(h) && /#11–20|#11-20/.test(h), "head-start #11–20 +5");
+  ok(!/head start|#11–20|#11-20|class="hs"/i.test(h), "head-start copy removed");
   ok(/PAGE_SIZE|data-pg/.test(h));
   ok(!/\bbatter(y|ies)\b/i.test(h));
   ok(/after Season 1 closes/.test(h));
@@ -394,6 +388,13 @@ t("no banned motorsport-points wording anywhere public (page, src, review, READM
     ok(!BANNED_RE.test(x), "banned wording in " + f);
   }
   ok(!Object.keys(CONFIG).some(k => BANNED_RE.test(k))); eq(CONFIG.PLACEMENT_POINTS.length, 10);
+});
+t("next-round head start (+25 / +15 / +5) is gone from all public copy", () => {
+  for (const f of ["../index.html", "../review.html", "../src/signals-ui.js", "../src/points-tasks.js", "../src/referral-tiers.js"]) {
+    const x = readFileSync(new URL(f, import.meta.url), "utf8");
+    ok(!/head[ -]?start|next round only|#1–5|#6–10|#11–20|\+25, \+15 or \+5|ol class="hs"/i.test(x), "head start in " + f);
+  }
+  ok(!/head start/i.test(HOW_SRC));
 });
 t("How to Play wiring: tiles from howToPlayTasks(); referral tile uses REFERRAL_POLICY; prize + dates kept", () => {
   eq(SEASON.referral.l1Percent, 5); eq(SEASON.referral.l2Percent, 2.5); eq(SEASON.referral.welcomeCredits, 0);

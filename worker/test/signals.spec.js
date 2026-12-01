@@ -532,7 +532,7 @@ describe("launch date guard", () => {
   });
 });
 
-describe("points-tasks-v1 (branch only; provisional)", () => {
+describe("points-tasks-v1 (owner approved Dec 1 2026)", () => {
   it("shared task table: reply 10, engagement +25, thread 50, notifications 5 PENDING, deposit 5 × √USD capped at 250", () => {
     expect(POINTS_TASKS_POLICY.version).toBe("points-tasks-v1");
     expect(POINTS_TASKS_POLICY.claimPoints).toEqual({ reply: 10, thread: 50 });

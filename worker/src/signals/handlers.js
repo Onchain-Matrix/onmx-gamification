@@ -599,7 +599,7 @@ export async function adminPurgePreview(env) {
  * Ties: earlier time the player reached their total (latest qualifying ledger row) ranks first, then handle.
  * Public-safe fields only: handle, rank, seasonCredits (+ lifetimeCredits for a looked-up handle).
  * Preview rows (created while Signals were closed) are excluded unless a valid X-Admin-Preview header is sent.
- * Next-season head starts are a back-end rule and are not applied/exposed here (Season 1 has no prior round).
+ * There is no next-round head start (removed by the owner Dec 1 2026).
  */
 export function rankRows(rows) {
   const sorted = rows

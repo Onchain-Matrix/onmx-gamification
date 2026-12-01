@@ -26,7 +26,7 @@ export const SEASON = Object.freeze({
     // PROPOSED (not final): separate USD growth = growthPct × cumulative raised USD. Not converted to BNB here.
     growthPctOfRaisedUsd: 0.01
   }),
-  // PLAYER TASKS — points-tasks-v1 (PROVISIONAL; owner-reviewed Nov 13 2026 list, every value in POINTS; branch only).
+  // PLAYER TASKS — points-tasks-v1 (PROVISIONAL; owner-reviewed Nov 13 2026 list, every value in POINTS; owner approved Dec 1 2026).
   // points = POINTS for ONE approved claim (flat; reviewer tiers no longer multiply). Values come from src/points-tasks.js.
   // Engine compatibility: an approved claim becomes a task row { type: id, effort: 1 } ⇒ points.
   // Points are granted only by a reviewer approving the submission in the Worker — never self-awarded.
@@ -253,8 +253,8 @@ export const CONFIG = Object.freeze({
   GATES: [ { day: 30, share: 0.5 }, { day: 60, share: 0.5 } ],
   // Sample/sim race placement points (internal engine helper only; not a public championship rule — ranking method PENDING).
   PLACEMENT_POINTS: [25, 18, 15, 12, 10, 8, 6, 4, 2, 1],
-  // Next-round head start (raw scoring points): #1–5 +25, #6–10 +15, #11–20 +5; #21+ 0. = 0.25/0.15/0.05 Credits at 100 pts/Credit.
-  HEADSTART: { placement: [25, 25, 25, 25, 25, 15, 15, 15, 15, 15, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5] },
+  // Next-round head start REMOVED (owner decision Dec 1 2026). Empty table ⇒ engine headStart() is always 0.
+  HEADSTART: { placement: [] },
   // Season-end conversion: 100 points = 1 Credit. Not an airdrop/token rate. Key name kept for compatibility.
   POINTS_PER_BATTERY: 100,
   TREASURY_CURVE: { floor: 100, pct: 0.01, cap: 100000 },

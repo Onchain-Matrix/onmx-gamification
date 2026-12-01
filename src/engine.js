@@ -97,7 +97,7 @@ export function referralEnergy(tree, base, lastActive, asOf, cfg = CONFIG) {
   return out;
 }
 
-// Next-round head start from previous-round placement (1-based). Not cumulative; 0 outside top 20 or no prior round.
+// Next-round head start: REMOVED (owner decision Dec 1 2026; CONFIG.HEADSTART.placement is empty ⇒ always 0). Kept so round rows keep a headStart field of 0.
 export function headStart(prevRank, cfg = CONFIG) {
   const r = Math.floor(Number(prevRank)); const P = cfg.HEADSTART.placement;
   return r >= 1 && r <= P.length ? P[r - 1] : 0;

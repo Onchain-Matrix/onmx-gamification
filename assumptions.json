@@ -67,10 +67,7 @@
   1
  ],
  "HEADSTART": {
-  "winnerPct": 0.05,
-  "winnerCap": 50,
-  "seedFlat": 20,
-  "totalCap": 60
+  "removed": "2026-12-01 (owner decision): no next-round head start"
  },
  "TREASURY_CURVE": {
   "floor": 100,

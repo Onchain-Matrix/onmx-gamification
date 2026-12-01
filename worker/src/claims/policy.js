@@ -1,6 +1,6 @@
 /**
  * Server-authoritative season / treasury-buy policy (PROVISIONAL).
- * points-tasks-v1 (branch only): treasury deposit points = 5 × √USD, capped at 250 per player per season (sqrt-v1,
+ * points-tasks-v1 (owner approved Dec 1 2026): treasury deposit points = 5 × √USD, capped at 250 per player per season (sqrt-v1,
  * replacing exp-v1). Formula constants come from the shared src/points-tasks.js. Worker is source of truth for claims.
  */
 import { POINTS_TASKS_POLICY, depositPoints } from "../../../src/points-tasks.js";

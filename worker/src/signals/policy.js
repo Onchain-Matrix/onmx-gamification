@@ -15,7 +15,7 @@ export { referralL1Points, referralL2Points, capReferralGrant };
 export { POINTS_TASKS_POLICY };
 
 /**
- * points-tasks-v1 (PROVISIONAL, branch only — replaces signals-policy-v1 if the owner approves).
+ * points-tasks-v1 (owner approved Dec 1 2026; replaces signals-policy-v1).
  * Every value is in POINTS. One approved claim earns a FLAT value: reply 10, qualifying thread 50.
  * Reviewer tiers stay as quality labels (and the Referee's suggestion) but no longer multiply points.
  * Target engagement bonus: +25 on a reply when the target account replies to or quotes it (reviewer-confirmed).

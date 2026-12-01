@@ -45,6 +45,9 @@ Run: `node tests/run.mjs && node sim/run.mjs` (Node ≥ 18, no dependencies). Pr
 6. Tie-break: earlier Verifier date, then handle (from sketch).
 7. Sample handles `sample_syn_####` link to x.com and could theoretically match real accounts — replace before any non-private use.
 
+## Head start removed (2026-12-01, owner)
+The next-round head start is gone. `HEADSTART.placement` is empty, so the engine's `headStart()` is always 0 and the public page no longer mentions it. The history below is kept for reference only.
+
 ## Head start rule change (2026-11-05, owner)
 Head start is now placement-based on the PREVIOUS round only: #1 +20, #2 +18, … #10 +2 (top 10 non-zero), #11+ 0.
 Owner specified #1 = 20 and top 10 > 0; the −2 steps are a provisional assumption (`HEADSTART.placement` in src/config.js).

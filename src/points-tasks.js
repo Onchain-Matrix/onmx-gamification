@@ -1,5 +1,5 @@
 /**
- * points-tasks-v1 — PROVISIONAL task list (owner-reviewed Nov 13 2026 list, rebuilt in POINTS; branch only, not approved).
+ * points-tasks-v1 — PROVISIONAL task list (owner-reviewed Nov 13 2026 list, rebuilt in POINTS; owner approved to ship Dec 1 2026; values still labelled provisional publicly).
  * Shared by the public UI (src/config.js, How to Play) and the Worker (worker/src/signals/policy.js).
  * The Worker stays authoritative for granted points.
  *
