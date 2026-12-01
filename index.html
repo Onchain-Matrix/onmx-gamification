@@ -31,7 +31,7 @@ label{display:block;font-size:12px;color:var(--mute);text-transform:uppercase;le
 input{width:100%;background:#0a1220;border:1px solid var(--line);color:var(--txt);border-radius:10px;padding:10px 12px;font-size:15px}
 .btn{all:unset;cursor:pointer;background:linear-gradient(135deg,var(--violet),#6f5fe0);color:#fff;font-weight:700;padding:10px 14px;border-radius:10px}
 .btn.ghost{background:transparent;border:1px solid var(--line);color:var(--txt)}
-form.s{display:flex;gap:8px}
+form.s{display:flex;gap:8px;min-width:0;align-items:center}form.s input{flex:1 1 auto;min-width:0;width:auto}form.s .btn{flex:0 0 auto;text-align:center;white-space:nowrap}
 .big{font-size:clamp(26px,5vw,40px);font-weight:800;font-variant-numeric:tabular-nums;color:var(--cyan);line-height:1;font-family:Orbitron,Inter,sans-serif}
 .unit{font-size:11px;color:var(--mute);letter-spacing:.1em;text-transform:uppercase}
 .row{display:grid;grid-template-columns:44px 1fr auto;gap:10px;align-items:center;padding:3px 6px;border-bottom:1px solid rgba(255,255,255,.06)}
@@ -43,7 +43,7 @@ form.s{display:flex;gap:8px}
 .pts{display:flex;align-items:center;justify-content:flex-end;white-space:nowrap}
 .pts .n{font-size:18px;font-weight:800;color:var(--cyan);font-variant-numeric:tabular-nums;font-family:Orbitron,Inter,sans-serif}
 .hero{display:grid;grid-template-columns:auto 1fr;gap:14px;align-items:start}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:10px}
 h3{margin:0 0 6px;font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--violet-text);font-family:Orbitron,Inter,sans-serif}
 .note{font-size:12px;color:var(--mute)}
 .season summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
@@ -82,7 +82,7 @@ h3{margin:0 0 6px;font-size:12px;letter-spacing:.1em;text-transform:uppercase;co
 @media (max-width:640px){.play-tiles{grid-template-columns:1fr 1fr}}
 .extra{transition:opacity .2s}.compact .extra{display:none}
 footer{font-size:12px;color:var(--mute);margin-top:16px}
-@media (max-width:640px){.rewards{grid-template-columns:1fr}nav button{font-size:12px;padding:8px 2px}.row{grid-template-columns:36px 1fr auto;gap:6px}.pts .n{font-size:16px}.row .pts .unit{display:none}.hero{grid-template-columns:1fr}.brand img{height:34px}.bar i{width:5px;height:12px}}
+@media (max-width:640px){.rewards{grid-template-columns:1fr}.row{grid-template-columns:36px 1fr auto;gap:6px}.pts .n{font-size:16px}.row .pts .unit{display:none}.hero{grid-template-columns:1fr}.brand img{height:34px}.bar i{width:5px;height:12px}}
 html{scroll-behavior:smooth}
 /* Fixed alley video behind a transparent 100svh hero spacer; dashboard scrolls over it. */
 .hero-bg{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;object-position:center center;z-index:0;pointer-events:none}
@@ -140,11 +140,22 @@ label.inl{display:inline-flex;gap:8px;align-items:center;text-transform:none;let
 .linkbtn{all:unset;cursor:pointer;color:var(--mute);text-decoration:underline;font-size:12px}
 @media (max-width:640px){.sgform{grid-template-columns:1fr}}
 @media (max-width:640px){
-  .music-dock{right:12px;bottom:max(12px,env(safe-area-inset-bottom,0px))}
+  .wrap{padding:14px 16px calc(96px + env(safe-area-inset-bottom,0px));max-width:100%;min-width:0}
+  footer{padding-right:0}
+  header{width:100%;min-width:0}
+  .brand{flex-wrap:wrap;max-width:100%;min-width:0}
+  .brand .tag{min-width:0;overflow-wrap:anywhere}
+  .hero-stage .hero-ui{padding-bottom:calc(88px + env(safe-area-inset-bottom,0px))}
+  nav{display:flex;flex-wrap:wrap;overflow:visible;gap:4px;max-width:100%;min-width:0}
+  nav button{box-sizing:border-box;flex:1 1 calc(50% - 4px);font-size:13px;padding:0 8px;min-height:44px;height:44px;line-height:1;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center}
+  form.s{width:100%;max-width:100%}
+  form.s input{width:100%;min-width:0}
+  .music-dock{left:0;right:0;bottom:0;justify-content:center;padding:8px 12px calc(8px + env(safe-area-inset-bottom,0px));background:rgba(3,6,18,.9);backdrop-filter:blur(12px);border-top:1px solid rgba(7,233,251,.18);box-shadow:0 -8px 24px rgba(0,0,0,.35)}
   .music-toggle{width:44px;height:44px}
   .music-tracks{height:44px}
   .music-tracks button{height:38px;min-width:56px;padding:0 14px;font-size:12px}
-  .wrap{padding-bottom:72px;padding-right:196px}
+  html{scroll-padding-bottom:calc(96px + env(safe-area-inset-bottom,0px))}
+  #dashboard,form.s,input,.card{scroll-margin-bottom:calc(96px + env(safe-area-inset-bottom,0px))}
 }
 </style></head><body>
 <video class="hero-bg" id="heroVideo" autoplay muted loop playsinline preload="metadata" poster="assets/hero-alley-poster.webp?v=20261113-heroflow1" aria-hidden="true">
@@ -213,7 +224,7 @@ label.inl{display:inline-flex;gap:8px;align-items:center;text-transform:none;let
 </div>
 </div>
 <script type="module">
-const ASSET_V = "20261201-pointstasks1";
+const ASSET_V = "20261201-mobile1";
 const ASSET_BASE = "/onmx-gamification/";
 async function __onmxMain() {
 try {
