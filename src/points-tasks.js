@@ -7,6 +7,7 @@
  * at 100 points = 1 Credit. Task rewards are never shown in Credits.
  */
 import { SEASON1_TASKS, SEASON1_POINTS, SEASON1_TASKS_VERSION, capLabel, maxDailyClaims } from "./season1-tasks.js";
+import { referralScopeCopy, referralCreditsMultiplierCopy } from "./referral-tiers.js";
 
 export const POINTS_TASKS_POLICY = Object.freeze({
   version: SEASON1_TASKS_VERSION,
@@ -97,6 +98,7 @@ export function pointsModelCopy(p = POINTS_TASKS_POLICY) {
   return {
     season: "Points rank you in the current season.",
     conversion: `At the end of each season, your points convert to Credits at ${fmtN(p.pointsPerCredit)} points = 1 Credit.`,
+    referral: `${referralScopeCopy()} ${referralCreditsMultiplierCopy()}`,
     championship: "Credits accumulate across seasons for the championship. Any later swap of Credits for tokens is provisional and not guaranteed.",
   };
 }

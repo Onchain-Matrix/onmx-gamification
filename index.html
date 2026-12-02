@@ -247,7 +247,7 @@ label.inl{display:inline-flex;gap:8px;align-items:center;text-transform:none;let
 </div>
 </div>
 <script type="module">
-const ASSET_V = "20261202-copyfix2";
+const ASSET_V = "20261202-refmult1";
 const ASSET_BASE = "/onmx-gamification/";
 async function __onmxMain() {
 try {
@@ -349,7 +349,7 @@ ${waveTabs}
 <div class="play-tiles">${invite}</div>
 <p class="note play-provisional">${esc(HOW_TO_PLAY.provisionalNote)}</p>
 <p class="note play-prize"><b>${esc(PRIZE_COPY)}</b> Paid at the end of Season 1.</p>
-<p class="note play-units" id="howModel"><b>Points and Credits:</b> ${esc(M.season)} ${esc(M.conversion)} ${esc(M.championship)} <i>(provisional)</i></p>
+<p class="note play-units" id="howModel"><b>Points and Credits:</b> ${esc(M.season)} ${esc(M.conversion)} ${esc(M.referral)} ${esc(M.championship)} <i>(provisional)</i></p>
 ${UI.showAirdropConversion ? `<p class="note"><b>Two rewards:</b> (1) ${esc(PRIZE_COPY)} (2) Credits earned during the campaign convert into airdrops. The conversion rate will be announced after Season 1 closes, once season performance is reviewed.</p>` : ""}
 <p class="note"><b>Season dates:</b> ${esc(SEASON_WINDOW_COPY)} Points start counting at launch.</p>
 <details class="how-rules" id="howRules">
@@ -378,7 +378,7 @@ ${UI.showAirdropConversion ? `<p class="note"><b>Two rewards:</b> (1) ${esc(PRIZ
       <li>${esc(refRules.tiers)}</li>
       <li>${esc(refRules.level2)}</li>
       <li>${esc(refRules.cap)}</li>
-      <li>Referral points count toward lifetime only and never count toward Season 1 prizes paid in BNB.</li>
+      <li>${esc(refRules.credits)}</li>
     </ul>
     <h4>Referee checks</h4>
     <p>${esc(R.referee)}</p>
@@ -460,7 +460,7 @@ function render() {
       const max = all[0].seasonCredits || 1;
       const cells = c => power(c, max);
       out.innerHTML = `<section class="card"><div class="board-head"><h3 style="margin:0">Season ${CURRENT_SEASON} · Top ${BOARD_SHOWN}</h3>${pages > 1 ? pagerHtml(boardPage, pages, "top") : ""}</div>
-        <p class="note">Ranked by points from approved Matrix Signals this season. Referral points count toward lifetime totals only.${SIGBOARD.totalRanked > BOARD_SHOWN ? ` Rank ${BOARD_SHOWN + 1}+? Search your handle.` : ""}</p>
+        <p class="note">Ranked by points from approved Matrix Signals this season. Referral points do not affect this ranking or the Season 1 prize; they apply a provisional bonus multiplier to Credits earned from season tasks.${SIGBOARD.totalRanked > BOARD_SHOWN ? ` Rank ${BOARD_SHOWN + 1}+? Search your handle.` : ""}</p>
         ${slice.map((r, i) => { const gi = boardPage * PAGE_SIZE + i; return `<div class="row${pc(gi)}"><div class="rk">${r.rank}</div><div class="who">${who({ handle: r.handle })}</div><div class="pts">${cells(r.seasonCredits)}<span class="n">${fmt(r.seasonCredits)}</span>&nbsp;<span class="unit">points</span></div></div>`; }).join("")}
         ${pages > 1 ? pagerHtml(boardPage, pages, "bottom") : ""}</section>`;
       if (pages > 1) bindPager(out);
@@ -579,7 +579,7 @@ function referralPanel(handle) {
   return `<div class="refbox"><div><b>Referral link</b> (Season ${CURRENT_SEASON} prototype)</div>
     <div class="rowline"><input readonly id="reflink" value="${esc(link || "")}" aria-label="Referral link"><button type="button" class="btn" id="refcopy">Copy</button></div>
     <div class="note">Referrals: <b>${st.referrals}</b> · Lifetime referrer bonus earned: <b>${fmt(st.bonusCredits)}</b> credits${st.pendingBonusCredits ? ` · referrer bonus <b>${fmt(st.pendingBonusCredits)}</b> pending until ${esc(launchLabel)}` : ""}${st.asReferred && st.asReferred.status === "pending" ? ` · your welcome <b>+${fmt(st.asReferred.welcomeCredits)}</b> Credits pending until ${esc(launchLabel)} (not in season/lifetime bars yet)` : ""}${st.asReferred && st.asReferred.status === "earned" ? ` · welcome earned +${fmt(st.asReferred.welcomeCredits)} Credits` : ""}${rawBonus ? ` · lifetime bar includes ${fmtB(rawBonus)} Credits from referrals` : ""}</div>
-    <p class="warnproto">Local prototype — saved in this browser only; no verified accounts or payout entitlement. Purchase verification / email–wallet–X linking is not yet live. Referral Credits count toward lifetime only — not Season ${CURRENT_SEASON} / BNB ranking.</p></div>`;
+    <p class="warnproto">Local prototype — saved in this browser only; no verified accounts or payout entitlement. Purchase verification / email–wallet–X linking is not yet live. Referral points do not affect Season ${CURRENT_SEASON} ranking or the BNB prize. They apply a provisional bonus multiplier to Credits earned from season tasks.</p></div>`;
 }
 
 let allRows = null;
@@ -597,7 +597,7 @@ async function runSignalSearch(q) {
   sres.innerHTML = `<section class="card hero"><div><div class="big">${p.rank ? "#" + fmt(p.rank) : "—"}</div><div class="unit">${p.rank ? `of ${fmt(j.totalRanked)}${p.rank > BOARD_SHOWN ? ` · outside top ${BOARD_SHOWN}` : ""}` : "no approved signals this season yet"}</div></div>
     <div class="who">${who({ handle: p.handle })}
       <div class="pts" style="justify-content:flex-start;margin-top:6px"><span class="big" style="font-size:26px">${fmt(p.seasonCredits)}</span>&nbsp;<span class="unit">Season ${CURRENT_SEASON} points</span></div>
-      <p class="note">Lifetime points (signals + referrals): <b>${fmt(p.lifetimeCredits)}</b></p></div></section>`;
+      <p class="note">Lifetime points (signals + referrals): <b>${fmt(p.lifetimeCredits)}</b>. Referral points do not affect Season ${CURRENT_SEASON} ranking or the $600 prize; they apply a provisional bonus multiplier to Credits earned from season tasks.</p></div></section>`;
 }
 function runSearch(q) {
   if (SIGBOARD) { runSignalSearch(q); return; }
@@ -652,7 +652,7 @@ document.getElementById("sform").onsubmit = ev => { ev.preventDefault(); runSear
   box.innerHTML = `<h3>Join via referral</h3>
     <p class="note">Referrer <b>${esc(ref)}</b>. Enter your X handle to register in this browser only.</p>
     <form id="join" class="s"><input id="newh" maxlength="64" placeholder="@your_handle" aria-label="Your X handle" autocomplete="off"><button class="btn" type="submit">Sign up</button></form>
-    <p class="warnproto">Local prototype — saved in this browser only; no verified accounts or payout entitlement. Welcome + referrer Credits are lifetime-only; before ${esc(launchLabel)} they show as pending.</p>
+    <p class="warnproto">Local prototype — saved in this browser only; no verified accounts or payout entitlement. Welcome + referrer bonuses are pending until ${esc(launchLabel)} and do not affect Season ranking.</p>
     <div id="joinMsg" class="note"></div>`;
   box.querySelector("#join").onsubmit = ev => {
     ev.preventDefault();
@@ -666,7 +666,7 @@ document.getElementById("sform").onsubmit = ev => { ev.preventDefault(); runSear
     const res = R.registerReferral({ referrerRaw: ref, newRaw: raw, rosterAccounts: rosterSet.concat(R.listLocalHandles(storeApi)), cfg: SEASON, now: Date.now(), storeApi });
     if (!res.ok) { msg.textContent = res.error; return; }
     msg.innerHTML = res.status === "pending"
-      ? `Registered <b>${esc(res.handle)}</b>. Bonuses <b>pending</b> until campaign launch (${esc(launchLabel)}): referrer +${res.referrerCredits} / welcome +${res.welcomeCredits} Credits (lifetime only — not season bars yet).`
+      ? `Registered <b>${esc(res.handle)}</b>. Bonuses <b>pending</b> until campaign launch (${esc(launchLabel)}): referrer +${res.referrerCredits} / welcome +${res.welcomeCredits} Credits (pending until launch; they do not affect Season ranking).`
       : `Registered <b>${esc(res.handle)}</b>. Lifetime Credits granted: referrer +${res.referrerCredits} / welcome +${res.welcomeCredits}.`;
     runSearch(res.handle);
   };

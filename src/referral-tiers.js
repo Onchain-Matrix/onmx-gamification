@@ -9,7 +9,11 @@
  *   remaining room, then 0.
  * - One inviter per player, set only when the player joins (never added later, never changed). No self-referral.
  * - Referral links (/referral/<handle>) are remembered for 30 days. No retroactive claims after that.
- * - Referral points are lifetime-only (never the season prize ranking), per the 6 Nov 2026 owner policy.
+ * - Referral points do not add to season points and do not affect Season 1 ranking or the $600 BNB prize
+ *   (creditsScope remains lifetime_only in the ledger / ranking math).
+ * - Public copy (provisional, owner t100u): lifetime referral points apply a bonus multiplier to Credits
+ *   earned from season tasks: 1 + (referral points / 10,000), capped at 2x. Not applied in the Worker yet;
+ *   the exact formula will be finalized before Credits are settled.
  * Shares are stored as exact REAL ledger values (e.g. 0.25, 0.125) — not rounded to whole points.
  */
 export const REFERRAL_POLICY = Object.freeze({
@@ -66,12 +70,29 @@ export function referralTierRangeLabel(p = REFERRAL_POLICY) {
   return `Level 1 · Level 2 · cap ${formatPoints(p.capPointsPerSeason)} per season`;
 }
 
+/** Provisional Credits-multiplier copy only (owner t100u). Not applied in the Worker or Season 1 ranking. */
+export const CREDITS_MULTIPLIER_COPY = Object.freeze({
+  status: "provisional",
+  denominator: 10000,
+  cap: 2,
+});
+
+/** Referral points never enter Season 1 ranking / the $600 BNB prize. */
+export function referralScopeCopy() {
+  return "Referral points do not add to Season 1 points and do not affect Season 1 ranking or the $600 BNB prize.";
+}
+
+/** Provisional bonus-multiplier explanation. Exact denominator and cap will be finalized before Credits are settled. */
+export function referralCreditsMultiplierCopy(m = CREDITS_MULTIPLIER_COPY) {
+  return `Instead, lifetime referral points apply a provisional bonus multiplier to the Credits you earn from season tasks: 1 + (referral points / ${formatPoints(m.denominator)}), capped at ${formatPoints(m.cap)}x. The exact formula will be finalized before Credits are settled.`;
+}
+
 export function referralHowToCopy(p = REFERRAL_POLICY) {
-  return `Share your referral link. You earn ${formatPoints(p.l1Percent)}% of the points your invited friends earn from approved signals, and ${formatPoints(p.l2Percent)}% of the points earned by players they invite. Referral points are capped at ${formatPoints(p.capPointsPerSeason)} per account per season and count toward your lifetime total only, never toward the Season 1 prize ranking.`;
+  return `Share your referral link. You earn ${formatPoints(p.l1Percent)}% of the points your invited friends earn from approved signals, and ${formatPoints(p.l2Percent)}% of the points earned by players they invite. Referral points are capped at ${formatPoints(p.capPointsPerSeason)} per account per season. ${referralScopeCopy()} ${referralCreditsMultiplierCopy()}`;
 }
 
 export function referralPanelCopy(seasonNumber, p = REFERRAL_POLICY) {
-  return `You earn ${formatPoints(p.l1Percent)}% of the points your invited friends earn from approved signals, and ${formatPoints(p.l2Percent)}% of the points earned by players they invite (cap ${formatPoints(p.capPointsPerSeason)} referral points per season). Your link is remembered for ${p.linkDays} days after a friend opens it; a friend who joins after that, or without your link, can't be added later. Referral points count toward your lifetime total, not the Season ${seasonNumber} prize ranking.`;
+  return `You earn ${formatPoints(p.l1Percent)}% of the points your invited friends earn from approved signals, and ${formatPoints(p.l2Percent)}% of the points earned by players they invite (cap ${formatPoints(p.capPointsPerSeason)} referral points per season). Your link is remembered for ${p.linkDays} days after a friend opens it; a friend who joins after that, or without your link, can't be added later. ${referralScopeCopy()} ${referralCreditsMultiplierCopy()}`;
 }
 
 export function referralRulesLines(p = REFERRAL_POLICY) {
@@ -80,5 +101,6 @@ export function referralRulesLines(p = REFERRAL_POLICY) {
     level2: `Level 2: you earn ${formatPoints(p.l2Percent)}% of the points earned by players your friends invite.`,
     cap: `Referral points are capped at ${formatPoints(p.capPointsPerSeason)} per account per season (level 1 and level 2 combined).`,
     link: `A referral link is remembered for ${p.linkDays} days after it is opened. A player who joins without it, or after it expires, can't have an inviter added later.`,
+    credits: `${referralScopeCopy()} ${referralCreditsMultiplierCopy()}`,
   };
 }

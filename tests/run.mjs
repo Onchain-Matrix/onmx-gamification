@@ -419,7 +419,8 @@ t("How to Play wiring: tiles from howToPlayTasks(); referral tile uses REFERRAL_
   ok(!/convert into tokens at TGE|at TGE/i.test(HOW_SRC), "no TGE");
   ok(!/SIGNALS\.baseCredits|play-tiers">\$\{esc\(labels/.test(HOW_SRC), "no tier-multiplied tiles");
   eq(referralTierHeadline(), "5% + 2.5%");
-  eq(referralHowToCopy(), "Share your referral link. You earn 5% of the points your invited friends earn from approved signals, and 2.5% of the points earned by players they invite. Referral points are capped at 250,000 per account per season and count toward your lifetime total only, never toward the Season 1 prize ranking.");
+  eq(referralHowToCopy(), "Share your referral link. You earn 5% of the points your invited friends earn from approved signals, and 2.5% of the points earned by players they invite. Referral points are capped at 250,000 per account per season. Referral points do not add to Season 1 points and do not affect Season 1 ranking or the $600 BNB prize. Instead, lifetime referral points apply a provisional bonus multiplier to the Credits you earn from season tasks: 1 + (referral points / 10,000), capped at 2x. The exact formula will be finalized before Credits are settled.");
+  ok(/refRules\.credits/.test(HOW_SRC) && /M\.referral/.test(HOW_SRC), "How to Play uses shared referral Credits-multiplier copy");
 });
 t("signalCredits: flat task points (tiers × 1); legacy reply keeps +25 bonus; legacy v1 rows keep v1 table; unknown = 0", () => {
   eq(["accepted", "strong", "outstanding"].map(k => signalCredits("reply", k)), [10, 10, 10]);
@@ -477,11 +478,11 @@ t("Worker signal policy mirrors src/config.js SIGNALS (shared points-tasks modul
   ok(c.includes("src/points-tasks.js") && c.includes("depositPoints"), "Worker deposit formula shared");
   eq(SIGNALS.policyVersion, "signals-policy-v3");
   eq(SIGNALS.maxSubmissionsPerDay, 13); eq(SIGNALS.maxPendingTotal, 30); eq(SIGNALS.maxClaimsPerTargetAccountPerDay, 1);
-  ok(ui.includes("Referral points (lifetime)") && ui.includes("Referral points this season") && ui.includes("referralPanelCopy"), "referral panel uses points");
+  ok(ui.includes("Lifetime referral points") && ui.includes("Referral points this season") && ui.includes("referralPanelCopy"), "referral panel uses points");
   ok(!ui.includes("Referral Credits") && !/signal Credits|Credits are added|inviter earns Credits/.test(ui), "player copy says points, not Credits");
   ok(ui.includes("referralShareLink(SIGNALS.referralLinkBase, me.handle)"), "copy-my-link uses /referral/<handle>");
   ok(ui.includes("target_daily_limit"), "per-target-account error message");
-  ok(/lifetime total, not the Season/.test(referralPanelCopy(1)) && /30 days/.test(referralPanelCopy(1)) && /250,000/.test(referralPanelCopy(1)));
+  ok(/provisional bonus multiplier/.test(referralPanelCopy(1)) && /1 \+ \(referral points \/ 10,000\)/.test(referralPanelCopy(1)) && /capped at 2x/.test(referralPanelCopy(1)) && /30 days/.test(referralPanelCopy(1)) && /250,000/.test(referralPanelCopy(1)) && /do not add to Season 1 points/.test(referralPanelCopy(1)));
 });
 t("Matrix Signals submit form has no Topic field and does not send topic", () => {
   const ui = readFileSync(new URL("../src/signals-ui.js", import.meta.url), "utf8");
@@ -563,6 +564,13 @@ t("FAQ: 11 entries, search matches every word, empty query returns all", () => {
   ok(searchFaq("prize bnb", FAQ_ENTRIES).some(e => e.id === "prize"), "prize");
   eq(searchFaq("zzzz-nothing", FAQ_ENTRIES).length, 0);
   ok(FAQ_ENTRIES.every(e => !/at TGE/i.test(e.answer) && !BANNED_RE.test(e.answer)), "FAQ guardrails");
+  const refFaq = FAQ_ENTRIES.find(e => e.id === "referral").answer;
+  const pcFaq = FAQ_ENTRIES.find(e => e.id === "points_credits").answer;
+  ok(/provisional bonus multiplier/.test(refFaq) && /1 \+ \(referral points \/ 10,000\)/.test(refFaq) && /capped at 2x/.test(refFaq) && /do not add to Season 1 points/.test(refFaq), "FAQ referral multiplier");
+  ok(/provisional bonus multiplier/.test(pcFaq) && /100 points = 1 Credit/.test(pcFaq), "FAQ points/Credits mentions multiplier");
+  const ui = readFileSync(new URL("../src/signals-ui.js", import.meta.url), "utf8");
+  const pub = html + ui + referralHowToCopy() + referralPanelCopy(1) + refFaq + pcFaq + pointsModelCopy().referral;
+  ok(!/count toward (your )?lifetime total only|count toward lifetime totals only|count toward lifetime only/.test(pub), "no stale lifetime-total-only referral copy");
 });
 t("UI: wave tabs + FAQ search in index.html; 12-task submit form; reject messages; review.html reject code dropdown", () => {
   ok(/data-wave-tab/.test(HOW_SRC) && /role="tablist"/.test(HOW_SRC) && /Stay until season end/.test(HOW_SRC) && /All three waves are open/.test(HOW_SRC), "wave tabs");

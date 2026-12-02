@@ -238,7 +238,7 @@ export async function mountSignalsPanel(opts) {
     const list = me.signals.length ? me.signals.slice(0, 10).map((s) => `<li>${chip(s)} <b>${esc(TYPE_LABEL[s.type] || s.type)}</b> · ${esc(TOPIC_LABEL[s.topic] || s.topic)}${s.signalUrl ? ` · <a href="${esc(s.signalUrl)}" target="_blank" rel="noopener nofollow">post</a>` : ""}${s.status === "rejected" && rejectText(s) ? `<div class="note" data-reject-code="${esc(s.rejectCode || "")}">${esc(rejectText(s))}</div>` : ""}</li>`).join("") : `<li class="note">No signals yet.</li>`;
     const sigHtml = showSignals ? `
       <div class="sgstats"><div><div class="big" style="font-size:26px">${me.credits.seasonSignal}</div><div class="unit">Season ${me.season} signal points</div></div>
-        ${showReferral ? `<div><div class="big" style="font-size:26px">${me.credits.referralLifetime}</div><div class="unit">Referral points (lifetime)</div></div>` : ""}</div>
+        ${showReferral ? `<div><div class="big" style="font-size:26px">${me.credits.referralLifetime}</div><div class="unit">Lifetime referral points</div></div>` : ""}</div>
       <form id="sgForm" class="sgform" autocomplete="off">
         <div class="full"><label for="sgType">Task</label><select id="sgType" required>${taskOptionsHtml()}</select></div>
         <div class="full task-hint" id="sgHint"></div>
