@@ -191,7 +191,9 @@ export async function mountSignalsPanel(opts) {
       refLine = r && r.json && r.json.valid ? `<p class="note">Invited by <b>${esc(r.json.referrer)}</b>. Your inviter earns a share of the points from your approved signals.</p>` : "";
     }
     root.innerHTML = `<h3>Matrix Signals</h3>${banner}
-      <p class="note">Pick any of the 12 Season 1 tasks (all waves are open), do it on X, and submit the link. The Referee approves each claim; quality beats volume.</p>
+      <p class="note">Complete any of the 12 Season 1 tasks listed below. All three waves stay open for the entire season (the wave tabs are only for organization).</p>
+      <p class="note">Most tasks require an action on X plus a proof link for the Referee. Profile tasks (pin, bio, follow) are verified directly against your account.</p>
+      <p class="note">The Referee manually approves or rejects every claim. Low-effort, copied, off-topic, or duplicated claims are rejected. Points are only awarded for claims approved while Season 1 is live (Dec 4–25, 2026).</p>
       ${refLine}
       <form class="s" id="sgJoin" autocomplete="off"><input id="sgHandle" maxlength="16" placeholder="@your_handle" aria-label="Your X handle"><button class="btn" type="submit">Join</button></form>
       <p class="note">No X login. Reviewers check that every signal you submit was posted from this handle.</p>

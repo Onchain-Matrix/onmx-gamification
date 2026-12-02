@@ -97,6 +97,6 @@ export function pointsModelCopy(p = POINTS_TASKS_POLICY) {
   return {
     season: "Points rank you in the current season.",
     conversion: `At the end of each season, your points convert to Credits at ${fmtN(p.pointsPerCredit)} points = 1 Credit.`,
-    championship: "Credits accumulate across seasons for the championship and are swapped for tokens after all seasons.",
+    championship: "Credits accumulate across seasons for the championship. Any later swap of Credits for tokens is provisional and not guaranteed.",
   };
 }

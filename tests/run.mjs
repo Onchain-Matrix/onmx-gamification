@@ -260,7 +260,7 @@ t("index Results + Championship tabs; Treasury branch unchanged", () => {
 t("PUBLIC_UI: not-live features gated off; PRIZE_COPY exact; LAUNCHED requires real data", () => {
   eq(PUBLIC_UI.liveData, false); eq(PUBLIC_UI.showTreasury, false); eq(PUBLIC_UI.showPrizeGrowth, false);
   eq(PUBLIC_UI.showReferral, false); eq(PUBLIC_UI.showAirdropConversion, false);
-  eq(PRIZE_COPY, "Season 1 prize: $600 paid in BNB — $300 / $200 / $100 for the top 3.");
+  eq(PRIZE_COPY, "Season 1 prize: $600 paid in BNB — $300 / $200 / $100 for the top 3. Every payout is approved manually by the owner before it is sent.");
   ok(!/airdrop|1 BNB|700/i.test(PRIZE_COPY));
   const h = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   ok(/const LAUNCHED = LIVE && /.test(h), "live status requires real data");
@@ -385,7 +385,7 @@ t("no Credits in task reward labels; Credits only in the season-end conversion +
   for (const x of howToPlayTasks()) { ok(!/credit/i.test(x.reward + " " + (x.sub || "") + " " + x.label + " " + x.desc), "tile " + x.id); ok(/points/.test(x.reward), "points unit " + x.id); }
   const M = pointsModelCopy();
   eq(M.conversion, "At the end of each season, your points convert to Credits at 100 points = 1 Credit.");
-  eq(M.championship, "Credits accumulate across seasons for the championship and are swapped for tokens after all seasons.");
+  eq(M.championship, "Credits accumulate across seasons for the championship. Any later swap of Credits for tokens is provisional and not guaranteed.");
   eq(pointsToCredits(250), 2.5); eq(pointsToCredits(0), 0);
   ok(!/rate|TGE|\b20\d\d\b|announced/i.test(M.conversion.replace("100 points = 1 Credit", "") + M.championship), "no rate/date/TGE");
   eq(PUBLIC_UI.showAirdropConversion, false);

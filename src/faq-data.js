@@ -24,7 +24,7 @@ export const FAQ_ENTRIES = Object.freeze([
     answer: "Every rejected claim shows a reason, for example greeting-only, emoji-only, copied line, engagement bait, coordinated duplicate, off-topic or unverified, or task cap reached. Fix the issue and submit a new post." },
   { id: "points_credits", category: "Points", sort: 70, keywords: "points credits convert conversion 100 championship tokens",
     question: "What is the difference between points and Credits?",
-    answer: "Points rank you in the current season. At the end of each season, your points convert to Credits at 100 points = 1 Credit. Credits accumulate across seasons for the championship and are swapped for tokens after all seasons." },
+    answer: "Points rank you in the current season. At the end of each season, your points convert to Credits at 100 points = 1 Credit. Credits accumulate across seasons for the championship. Any later swap of Credits for tokens is provisional and not guaranteed." },
   { id: "prize", category: "Prize", sort: 80, keywords: "prize bnb top 3 300 200 100 payout paid",
     question: "What is the Season 1 prize?",
     answer: "$600 paid in BNB to the top 3 by season points: $300 for 1st, $200 for 2nd and $100 for 3rd. Every payout is approved manually by the owner before it is sent." },

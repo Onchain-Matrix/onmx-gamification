@@ -177,7 +177,7 @@ export const HOW_TO_PLAY = Object.freeze({
 });
 
 /** Public prize line (owner decision Nov 13 2026). Single place to edit the visible prize copy. Never pair with a Credits→airdrop rate. */
-export const PRIZE_COPY = "Season 1 prize: $600 paid in BNB — $300 / $200 / $100 for the top 3.";
+export const PRIZE_COPY = "Season 1 prize: $600 paid in BNB — $300 / $200 / $100 for the top 3. Every payout is approved manually by the owner before it is sent.";
 
 /**
  * Retained season definitions for Results history + cumulative Championship.

@@ -243,11 +243,11 @@ label.inl{display:inline-flex;gap:8px;align-items:center;text-transform:none;let
   <p class="note">Ordinary play and search do <b>not</b> require a wallet or X login. This panel links your X account for seed-purchase verification.</p>
   <div id="claimsApiStatus" class="note">Checking claims API readiness…</div>
 </section>
-<footer>Points are earned by verified contribution work, never by follows or reposts. Onchain Matrix project dashboard — not affiliated with Warner Bros. or The Matrix films.</footer>
+<footer>Points are earned by verified contribution work reviewed by the Referee. Some tasks include follows, likes, and reposts; these still require Referee approval and must follow the rules. Onchain Matrix project dashboard — not affiliated with Warner Bros. or The Matrix films.</footer>
 </div>
 </div>
 <script type="module">
-const ASSET_V = "20261202-season1handoff1";
+const ASSET_V = "20261202-copyfix1";
 const ASSET_BASE = "/onmx-gamification/";
 async function __onmxMain() {
 try {
@@ -343,7 +343,8 @@ const invite = `<article class="play-tile play-invite" data-tile="invite">
 const R = howToPlayRules();
 const M = pointsModelCopy();
 document.getElementById("howBody").innerHTML = `
-<p class="note">Do verified contribution work to earn <b>points</b>. ${esc(M.season)} Every task is flat points and checked by the Referee. No wallet needed to play Season 1. Before rewards are paid, you'll link your X account and wallet.</p>
+<p class="note">Earn points by completing the verified contribution tasks listed below. Points rank you for the Season 1 prize. Every task has a fixed point value and is reviewed by the Referee.</p>
+<p class="note">No wallet is required to participate. You will need to link your X account and a wallet only before any rewards are paid out.</p>
 ${waveTabs}
 <div class="play-tiles">${invite}</div>
 <p class="note play-provisional">${esc(HOW_TO_PLAY.provisionalNote)}</p>
