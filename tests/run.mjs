@@ -483,6 +483,12 @@ t("Worker signal policy mirrors src/config.js SIGNALS (shared points-tasks modul
   ok(ui.includes("target_daily_limit"), "per-target-account error message");
   ok(/lifetime total, not the Season/.test(referralPanelCopy(1)) && /30 days/.test(referralPanelCopy(1)) && /250,000/.test(referralPanelCopy(1)));
 });
+t("Matrix Signals submit form has no Topic field and does not send topic", () => {
+  const ui = readFileSync(new URL("../src/signals-ui.js", import.meta.url), "utf8");
+  ok(!/Topic \(optional\)/.test(ui) && !/id="sgTopic"/.test(ui) && !/#sgTopic/.test(ui), "topic field removed from form");
+  ok(!/topic:\s*form\.querySelector\("#sgTopic"\)/.test(ui), "submit body does not send topic");
+  ok(/id="sgForm"/.test(ui) && /id="sgType"/.test(ui) && /\/v1\/signals/.test(ui), "submit form still posts a task");
+});
 t("S9 wiring: season board/search use /v1/leaderboard only when signals flag or owner preview is on", () => {
   const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   const ui = readFileSync(new URL("../src/signals-ui.js", import.meta.url), "utf8");

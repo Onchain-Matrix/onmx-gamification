@@ -242,7 +242,6 @@ export async function mountSignalsPanel(opts) {
       <form id="sgForm" class="sgform" autocomplete="off">
         <div class="full"><label for="sgType">Task</label><select id="sgType" required>${taskOptionsHtml()}</select></div>
         <div class="full task-hint" id="sgHint"></div>
-        <div><label for="sgTopic">Topic (optional)</label><select id="sgTopic">${SIGNALS.topics.map((k) => `<option value="${k}"${k === "other" ? " selected" : ""}>${esc(TOPIC_LABEL[k] || k)}</option>`).join("")}</select></div>
         <div class="full" id="sgUrlRow"><label for="sgUrl" id="sgUrlLabel">Your post link</label><input id="sgUrl" type="url" inputmode="url" placeholder="https://x.com/${esc(me.handle.slice(1))}/status/…"></div>
         <div class="full" id="sgTargetRow"><label for="sgTarget" id="sgTargetLabel">Onchain Matrix post link</label><input id="sgTarget" type="url" inputmode="url" placeholder="https://x.com/…"></div>
         <div class="full"><label for="sgWhy">Note for the Referee (optional)</label><textarea id="sgWhy" maxlength="280" rows="2" placeholder="Anything that helps verify this claim"></textarea></div>
@@ -282,7 +281,7 @@ export async function mountSignalsPanel(opts) {
       const msg = root.querySelector("#sgMsg");
       msg.textContent = "Submitting…";
       const body = {
-        type: form.querySelector("#sgType").value, topic: form.querySelector("#sgTopic").value,
+        type: form.querySelector("#sgType").value,
         signalUrl: form.querySelector("#sgUrlRow").hidden ? "" : form.querySelector("#sgUrl").value.trim(),
         targetUrl: form.querySelector("#sgTargetRow").hidden ? "" : form.querySelector("#sgTarget").value.trim(),
         why: form.querySelector("#sgWhy").value.trim(), onmxMentioned: form.querySelector("#sgMention").checked,
