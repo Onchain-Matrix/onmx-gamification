@@ -44,16 +44,34 @@ button.ghost{background:transparent;border:1px solid var(--line)}button.danger{b
   <button class="ghost" id="players">Players</button>
   <button class="danger" id="purge">Purge preview rows</button>
 </div>
+<details class="card" id="rejectCodes"><summary><strong>Reject reason codes</strong> <span class="mute">(the player sees the message, not the code)</span></summary><div id="rejectCodeList" class="mute"></div></details>
 <div id="msg" class="mute" aria-live="polite"></div>
 <div id="list"></div>
 </div>
 <script type="module">
+import { REJECT_REASONS, SEASON1_TASK_BY_ID, SEASON1_POINTS, capLabel } from "./src/season1-tasks.js?v=20261202-season1handoff1";
 const API = "https://onmx-gamification-claims.onmx.workers.dev";
 const KEY = "onmx_admin_token";
-const REVIEW_V = "20261201-mobile1";
+const REVIEW_V = "20261202-season1handoff1";
 const TIER_LABEL = { accepted: "Accepted", strong: "Strong", outstanding: "Outstanding" };
-// points-tasks-v1 (mirrors worker/src/signals/policy.js): flat points per approved claim; tiers are quality labels only.
-const BASE = { reply: 10, thread: 50 };
+// season1-tasks-v1 (mirrors worker/src/signals/policy.js): flat points per approved claim; tiers are quality labels only. "reply" = legacy v2 row.
+const BASE = { reply: 10, ...SEASON1_POINTS };
+const rejectOptions = () => `<option value="">Reject reason…</option>` + REJECT_REASONS.map(r => `<option value="${r.code}">${esc(r.label)}</option>`).join("");
+const CHECK = {
+  pin_post: "the pinned post is an Onchain Matrix post and is pinned on the player's profile now (must stay until season end)",
+  bio_tag: "bio mentions @Onchain_Matrix now (must stay until season end)",
+  meme: "original ONMX meme posted by the player, not a repost or stolen image",
+  follow_om: "player's X account follows @Onchain_Matrix",
+  orig_post: "original post by the player about ONMX, not a copy; 1 per day",
+  thread: "a thread of 3+ posts by the player; replies come from distinct accounts; once per season",
+  quote_om: "player's post quotes the linked Onchain Matrix post with real commentary; 1 per day",
+  reply_om: "reply under the linked Onchain Matrix post adds something; 1 per day",
+  reply_non_om: "reply on another account's post (not Onchain Matrix); 2 per day on different accounts",
+  like_om: "player liked the linked Onchain Matrix post; 1 per day",
+  repost_om: "player reposted the linked Onchain Matrix post; 1 per day",
+  translate_post: "player's post is a faithful translation of the linked Onchain Matrix post; 1 per day",
+  reply: "legacy reply: target has 10,000+ followers, is 3+ months old and relevant to crypto, web3 or ONMX",
+};
 const LEGACY = { base: { quote: 4, connect: 6, discover: 6, standalone: 2 }, mult: { accepted: 1, strong: 2, outstanding: 4 },
   bonus: { kolReplied: 5, kolFollowed: 3, directInterest: 5, introduction: 15 } };
 const MULT = { accepted: 1, strong: 1, outstanding: 1 };
@@ -122,7 +140,7 @@ function card(s) {
   const actions = s.status === "pending" ? `${outcomeInputs}
       <div class="row" style="margin-top:8px"><select data-tier>${Object.keys(TIER_LABEL).map(t => `<option value="${t}"${s.score && s.score.status === "scored" && s.score.suggestedTier === t ? " selected" : ""}>${TIER_LABEL[t]}${s.score && s.score.status === "scored" && s.score.suggestedTier === t ? " (Referee)" : ""}</option>`).join("")}</select>
       <span class="mute" data-calc></span><button data-act="approve">Approve</button>
-      <input data-reason placeholder="Reject reason (shown to player)" size="34"><button class="danger" data-act="reject">Reject</button></div>`
+      <select data-reason aria-label="Reject reason code">${rejectOptions()}</select><input data-note placeholder="Private note (optional)" size="22"><button class="danger" data-act="reject">Reject</button></div>`
     : s.status === "approved" ? `${outcomeInputs}<div class="row" style="margin-top:8px"><button class="ghost" data-act="outcomes">Save outcomes (recalculate bonus)</button>
       <input data-reason placeholder="Revoke reason" size="30"><button class="danger" data-act="revoke">Revoke</button></div>` : "";
   return `<div class="card" data-id="${esc(s.id)}" data-type="${esc(s.type)}">
@@ -130,7 +148,7 @@ function card(s) {
       <span class="flag">${esc(s.status)}${s.status === "approved" ? " · " + esc(s.tier) + " · " + s.credits + " points" : ""}</span>${flags}</div>
     <div class="mute">Signal: ${xLink(s.signalUrl)} · Target: ${xLink(s.targetUrl)} ${s.targetHandle ? "(" + esc(s.targetHandle) + ")" : ""} · ONMX mentioned: ${s.onmxMentioned ? "yes" : "no"}</div>
     <div class="why">${esc(s.why)}</div>
-    <div class="mute" data-checklist>Check before approving: ${s.type === "thread" ? "replies come from distinct accounts" : "target has 10,000+ followers, is 3+ months old and relevant to crypto, web3 or ONMX; one claim per target account per day"} · no near-duplicates · fake-account check.</div>${scoreBox(s)}${s.rejectReason ? `<div class="mute">Reason: ${esc(s.rejectReason)}</div>` : ""}${actions}</div>`;
+    <div class="mute" data-checklist>Check before approving: ${esc(CHECK[s.type] || "proof matches the task")}${SEASON1_TASK_BY_ID[s.type] ? " · cap " + esc(capLabel(SEASON1_TASK_BY_ID[s.type])) : ""} · no near-duplicates · fake-account check.</div>${scoreBox(s)}${s.rejectCode || s.rejectReason ? `<div class="mute">Reason: ${esc(s.rejectCode ? s.rejectCode + " — " + (s.rejectMessage || "") : s.rejectReason)}</div>` : ""}${actions}</div>`;
 }
 function readOutcomes(el) {
   const o = {}; el.querySelectorAll("[data-o]").forEach(i => o[i.dataset.o] = i.checked);
@@ -149,8 +167,11 @@ async function load() {
     el.querySelectorAll("[data-act]").forEach(b => b.onclick = async () => {
       const id = el.dataset.id, act = b.dataset.act;
       const body = act === "approve" ? { tier: el.querySelector("[data-tier]").value, outcomes: readOutcomes(el) }
-        : act === "outcomes" ? { outcomes: readOutcomes(el) } : { reason: el.querySelector("[data-reason]").value };
-      if ((act === "reject" || act === "revoke") && (body.reason || "").trim().length < 3) { msg("Add a reason first."); return; }
+        : act === "outcomes" ? { outcomes: readOutcomes(el) }
+        : act === "reject" ? { code: el.querySelector("[data-reason]").value, note: (el.querySelector("[data-note]")?.value || "").trim() }
+        : { reason: el.querySelector("[data-reason]").value };
+      if (act === "reject" && !body.code) { msg("Pick a reject reason first."); return; }
+      if (act === "revoke" && (body.reason || "").trim().length < 3) { msg("Add a reason first."); return; }
       b.disabled = true;
       const res = await api(`/v1/admin/signals/${id}/${act}`, { method: "POST", body });
       if (res.status !== 200) {
@@ -171,6 +192,7 @@ async function load() {
     });
   });
 }
+$("#rejectCodeList").innerHTML = REJECT_REASONS.map(r => `<div data-code="${r.code}"><strong>${r.code}</strong> · ${esc(r.label)}<br>Player sees: “${esc(r.playerMessage)}”</div>`).join("");
 $("#tok").value = tok;
 $("#tokSave").onclick = () => { tok = $("#tok").value.trim(); sessionStorage.setItem(KEY, tok); unlock(); };
 $("#tokClear").onclick = () => { tok = ""; sessionStorage.removeItem(KEY); $("#tok").value = ""; $("#ctl").hidden = true; $("#list").innerHTML = ""; $("#who").textContent = ""; };

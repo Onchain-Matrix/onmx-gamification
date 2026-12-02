@@ -1,7 +1,7 @@
 {
  "summary": {
-  "total": 72,
-  "passed": 72,
+  "total": 73,
+  "passed": 73,
   "failed": 0,
   "engine": "provisional-0.1 (UNAPPROVED)"
  },
@@ -159,7 +159,7 @@
    "pass": true
   },
   {
-   "name": "SEASON config: prize $600 paid in BNB, 300/200/100; Dec 2 12:00 PM ET–Dec 23 12:00 PM ET; tasks drive TASK_WEIGHTS; offsets -05:00",
+   "name": "SEASON config: prize $600 paid in BNB, 300/200/100; Fri Dec 4 12:00 PM ET–Fri Dec 25 12:00 PM ET; tasks drive TASK_WEIGHTS; offsets -05:00",
    "pass": true
   },
   {
@@ -211,35 +211,23 @@
    "pass": true
   },
   {
-   "name": "points-tasks-v1: submittable tasks are reply (10 points) + qualifying thread (50 points); legacy kept separately",
+   "name": "season1-tasks-v1: 12 flat-point tasks in 3 waves (all open); legacy reply + v1 types kept separately",
    "pass": true
   },
   {
-   "name": "task value: reply to a target = 10 points",
+   "name": "Season 1 caps + ceiling helpers: 98 once + 81/day; 8 daily slots; 21 days vs 22 UTC dates",
    "pass": true
   },
   {
-   "name": "task value: target engagement bonus = +25 points, replies only",
+   "name": "How to Play tiles: the 12 Season 1 tasks with cap + stay-until-season-end sub-labels, all active",
    "pass": true
   },
   {
-   "name": "task value: qualifying thread = 50 points",
+   "name": "legacy deposit formula kept (proposed, not in the Season 1 table): 5 × √USD capped at 250",
    "pass": true
   },
   {
-   "name": "task value: notifications = 5 points, PENDING (not claimable, not a signal type)",
-   "pass": true
-  },
-  {
-   "name": "task value: treasury deposit = 5 × √(USD deposited) points, capped at 250 per season",
-   "pass": true
-  },
-  {
-   "name": "PENDING items: notifications tile + outside-follower impressions rule carry the Pending owner decision tag",
-   "pass": true
-  },
-  {
-   "name": "rules: handle tied to profile, target floors, distinct thread replies, claim limits, Referee fake-account checks",
+   "name": "rules: handle tied to profile, non-OM target floors, waves open, per-task claim limits, Referee fake-account checks",
    "pass": true
   },
   {
@@ -259,11 +247,11 @@
    "pass": true
   },
   {
-   "name": "signalCredits: flat task points (tiers × 1) + capped bonus; legacy v1 rows keep v1 table; unknown = 0",
+   "name": "signalCredits: flat task points (tiers × 1); legacy reply keeps +25 bonus; legacy v1 rows keep v1 table; unknown = 0",
    "pass": true
   },
   {
-   "name": "signalToTask feeds the engine in points: approved strong reply = 10 points; thread = 50; pending/rejected ignored",
+   "name": "signalToTask feeds the engine in points: legacy reply 10 + thread 20 + meme 30; pending/rejected ignored",
    "pass": true
   },
   {
@@ -283,7 +271,7 @@
    "pass": true
   },
   {
-   "name": "season dates: Dec 2 12:00 PM ET → Dec 23 12:00 PM ET; no leftover Nov 30 / Dec 21 / Monday in page copy",
+   "name": "season dates: Fri Dec 4 12:00 PM ET → Fri Dec 25 12:00 PM ET; no leftover Dec 2 / Dec 23 / Nov 30 / Dec 21 / Monday in page copy",
    "pass": true
   },
   {
@@ -292,6 +280,22 @@
   },
   {
    "name": "page referral link handoff: /referral/<handle> share link; rt token kept 30 days in localStorage; expired dropped; ?ref= still read",
+   "pass": true
+  },
+  {
+   "name": "ceiling: one player 1,799 (21 days) vs 1,880 (22 UTC dates); referral cap 2,660 recruits; 7.5% network chain",
+   "pass": true
+  },
+  {
+   "name": "reject reasons: 7 codes with player messages; legacy free text passes through",
+   "pass": true
+  },
+  {
+   "name": "FAQ: 11 entries, search matches every word, empty query returns all",
+   "pass": true
+  },
+  {
+   "name": "UI: wave tabs + FAQ search in index.html; 12-task submit form; reject messages; review.html reject code dropdown",
    "pass": true
   }
  ]

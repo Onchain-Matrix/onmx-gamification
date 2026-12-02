@@ -49,6 +49,10 @@ import {
   adminPurgePreview,
 } from "./signals/handlers.js";
 import { handleReferralRedirect } from "./signals/referral-link.js";
+import { handleWalletSubmit, handleWalletMe, walletCollectionEnabled } from "./signals/wallet-collect.js";
+import { adminPrizeList, adminPrizeQueue, adminPrizeApprove, adminPrizeMarkPaid } from "./signals/prize-claims.js";
+import { handleFaq } from "./signals/faq-handlers.js";
+import { REJECT_REASONS } from "./signals/policy.js";
 import { scoreSignal, scorePending, adminAgreementStats, reviewPublicConfig } from "./signals/ai-review.js";
 
 function respond(env, request, body, status = 200) {
@@ -202,6 +206,24 @@ export function createWorker(deps = {}) {
           const pv = !!body.preview;
           return json(body, st, { ...cors, "cache-control": pv ? "no-store" : "public, max-age=30" });
         }
+        // --- Season 1 support (wallet collection gated OFF; FAQ + reject reasons read-only) ---
+        if (path === "/v1/wallet/submit" && request.method === "POST") {
+          const g = requireSameSiteMutation(env, request);
+          if (!g.ok) return respond(env, request, { ok: false, error: g.error }, 403);
+          const [st, body] = await handleWalletSubmit(env, request, await readJson(request, 2_000));
+          return respond(env, request, body, st);
+        }
+        if (path === "/v1/wallet/me" && request.method === "GET") {
+          const [st, body] = await handleWalletMe(env, request);
+          return respond(env, request, body, st);
+        }
+        if (path === "/v1/faq" && request.method === "GET") {
+          const [st, body] = await handleFaq(env, url);
+          return respond(env, request, body, st);
+        }
+        if (path === "/v1/reject-reasons" && request.method === "GET") {
+          return respond(env, request, { ok: true, reasons: REJECT_REASONS.map((r) => ({ code: r.code, label: r.label, playerMessage: r.playerMessage })) });
+        }
         if (path === "/v1/referral/resolve" && request.method === "GET") {
           const [st, body] = await handleResolveRef(env, url);
           return respond(env, request, body, st);
@@ -245,6 +267,20 @@ export function createWorker(deps = {}) {
             const fn = { approve: adminApprove, reject: adminReject, outcomes: adminOutcomes, revoke: adminRevoke }[m[2]];
             const [st, out] = await fn(env, m[1], body);
             return respond(env, request, out, st);
+          }
+          if (path === "/v1/admin/prizes" && request.method === "GET") {
+            const [st, body] = await adminPrizeList(env, url);
+            return respond(env, request, body, st);
+          }
+          if (path === "/v1/admin/prizes/queue" && request.method === "POST") {
+            const [st, body] = await adminPrizeQueue(env, await readJson(request, 2_000));
+            return respond(env, request, body, st);
+          }
+          const pz = path.match(/^\/v1\/admin\/prizes\/([a-f0-9]{32})\/(approve|mark-paid)$/);
+          if (pz && request.method === "POST") {
+            const fn = pz[2] === "approve" ? adminPrizeApprove : adminPrizeMarkPaid;
+            const [st, body] = await fn(env, pz[1], await readJson(request, 2_000));
+            return respond(env, request, body, st);
           }
           if (path === "/v1/admin/players" && request.method === "GET") {
             const [st, body] = await adminPlayers(env, url);

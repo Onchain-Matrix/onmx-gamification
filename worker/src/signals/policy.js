@@ -1,5 +1,6 @@
 import { REFERRAL_POLICY as SHARED_REFERRAL_POLICY, referralL1Points, referralL2Points, capReferralGrant } from "../../../src/referral-tiers.js";
 import { POINTS_TASKS_POLICY } from "../../../src/points-tasks.js";
+import { SEASON1_TASKS, SEASON1_TASK_IDS, SEASON1_TASK_BY_ID, OM_HANDLES, REJECT_REASONS, REJECT_CODES, isRejectCode, rejectMessage } from "../../../src/season1-tasks.js";
 import { POLICY, toInstantMs } from "../claims/policy.js";
 
 export { POLICY, toInstantMs };
@@ -12,15 +13,18 @@ export { POLICY, toInstantMs };
  */
 export const REFERRAL_POLICY = SHARED_REFERRAL_POLICY;
 export { referralL1Points, referralL2Points, capReferralGrant };
-export { POINTS_TASKS_POLICY };
+export { POINTS_TASKS_POLICY, SEASON1_TASKS, SEASON1_TASK_IDS, SEASON1_TASK_BY_ID, OM_HANDLES, REJECT_REASONS, REJECT_CODES, isRejectCode, rejectMessage };
 
 /**
- * points-tasks-v1 (owner approved Dec 1 2026; replaces signals-policy-v1).
- * Every value is in POINTS. One approved claim earns a FLAT value: reply 10, qualifying thread 50.
- * Reviewer tiers stay as quality labels (and the Referee's suggestion) but no longer multiply points.
- * Target engagement bonus: +25 on a reply when the target account replies to or quotes it (reviewer-confirmed).
- * Legacy v1 types (quote / connect / discover / standalone) can no longer be submitted; rows already pending under
- * v1 are still scored with the v1 table so a cutover never zeroes them (see LEGACY_V1).
+ * season1-tasks-v1 (owner approved handoff Dec 2 2026; replaces points-tasks-v1 / signals-policy-v2).
+ * Every value is in POINTS. One approved claim earns the FLAT task value from src/season1-tasks.js (12 tasks, 3 waves,
+ * all waves open all season). Reviewer tiers stay as quality labels (and the Referee's suggestion) but never multiply.
+ * Caps (enforced in handlers.js at submit AND at approval): once per season, or perDay per UTC day; reply_non_om is
+ * 2 per UTC day on different target accounts.
+ * Legacy types can no longer be submitted but stay readable and scorable so a cutover never zeroes a row:
+ *   - points-tasks-v1 "reply" (10 + target engagement +25) — LEGACY_V2
+ *   - signals-policy-v1 quote / connect / discover / standalone — LEGACY_V1
+ * ("thread" is both a v2 type and a Season 1 type; it now scores the Season 1 value, 20 points.)
  */
 const LEGACY_V1 = Object.freeze({
   basePoints: Object.freeze({ quote: 4, connect: 6, discover: 6, standalone: 2 }),
@@ -29,26 +33,35 @@ const LEGACY_V1 = Object.freeze({
   bonusCapPerSignal: 25,
 });
 export const SIGNAL_POLICY = Object.freeze({
-  version: "signals-policy-v2",
+  version: "signals-policy-v3",
   tasksVersion: POINTS_TASKS_POLICY.version,
   // Points for ONE approved claim (flat). Column / key names keep "credits" for D1 compatibility; values are points.
-  basePoints: POINTS_TASKS_POLICY.claimPoints,
-  baseCredits: POINTS_TASKS_POLICY.claimPoints,
+  basePoints: Object.freeze({ ...POINTS_TASKS_POLICY.legacyV2Points, ...POINTS_TASKS_POLICY.claimPoints }),
+  baseCredits: Object.freeze({ ...POINTS_TASKS_POLICY.legacyV2Points, ...POINTS_TASKS_POLICY.claimPoints }),
   // Quality labels only (all × 1). Kept so the reviewer flow and Referee suggestions keep working.
   tierMultiplier: Object.freeze({ accepted: 1, strong: 1, outstanding: 1 }),
   outcomeBonus: Object.freeze({ targetEngaged: POINTS_TASKS_POLICY.targetEngagementBonus }),
   bonusAppliesTo: POINTS_TASKS_POLICY.targetEngagementAppliesTo,
   bonusCapPerSignal: POINTS_TASKS_POLICY.targetEngagementBonus,
-  types: Object.freeze(["reply", "thread"]),
+  types: SEASON1_TASK_IDS,
+  tasks: SEASON1_TASK_BY_ID,
+  omHandles: OM_HANDLES,
+  legacyV2Types: Object.freeze(Object.keys(POINTS_TASKS_POLICY.legacyV2Points)),
   legacyTypes: Object.freeze(Object.keys(LEGACY_V1.basePoints)),
   legacy: LEGACY_V1,
   topics: Object.freeze(["rwa", "bnb", "treasury", "defi", "stablecoin", "credit", "macro", "tokenomics", "data", "other"]),
-  maxSubmissionsPerDay: 5,     // per player, UTC day
-  maxPendingTotal: 10,          // per player at any time
+  // 13 = 8 daily claim slots + 5 once tasks (finish everything on day 1). Per-task caps are enforced separately.
+  maxSubmissionsPerDay: 13,     // per player, UTC day
+  maxPendingTotal: 30,          // per player at any time
   maxClaimsPerTargetAccountPerDay: POINTS_TASKS_POLICY.claimLimits.perTargetAccountPerDay,
   whyMin: 10,
   whyMax: 280,
 });
+
+/** Task definition for a Season 1 type, or null (legacy / unknown). */
+export function taskDef(type, p = SIGNAL_POLICY) {
+  return (p.tasks && p.tasks[type]) || null;
+}
 
 /** Points for one approved claim. New types: flat (any valid tier). Legacy v1 types: v1 base × v1 tier. Unknown ⇒ 0. */
 export function signalBaseCredits(type, tier, p = SIGNAL_POLICY) {
@@ -111,20 +124,32 @@ export function parseProfileUrl(raw) {
 
 /**
  * Validate a player submission. Returns { ok, value } or { ok:false, error }.
- * points-tasks-v1: only "reply" and "thread" can be submitted. The signal URL must be a post by the player's own handle
- * (X handle tied to the profile). A reply needs the target post URL; a thread is original, so its target is optional.
+ * season1-tasks-v1: only the 12 Season 1 task types can be submitted. Proof links depend on the task (src/season1-tasks.js):
+ *  - proof.signal "required": a post by the player's own handle (X handle tied to the profile).
+ *  - proof.target "om_post": a post by @Onchain_Matrix; "non_om_post": a post by another account (not OM, not the player);
+ *    "none": no target link (the Referee checks the player's profile; e.g. bio tag, follow).
+ * Topic and "why" are optional for Season 1 tasks (topic defaults to "other"; why defaults to the task label).
+ * target_key is namespaced by task ("like_om:<statusId>") so one OM post can be used by several different tasks.
  */
 export function validateSubmission(body, playerHandle, p = SIGNAL_POLICY) {
   const type = String(body?.type || "").toLowerCase();
-  if (!p.types.includes(type)) return { ok: false, error: "invalid_type" };
-  const topic = String(body?.topic || "").toLowerCase();
+  const task = taskDef(type, p);
+  if (!task || !p.types.includes(type)) return { ok: false, error: "invalid_type" };
+  const rawTopic = String(body?.topic || "").toLowerCase();
+  const topic = rawTopic || "other";
   if (!p.topics.includes(topic)) return { ok: false, error: "invalid_topic" };
-  const why = String(body?.why ?? "").trim().replace(/\s+/g, " ");
-  if (why.length < p.whyMin || why.length > p.whyMax) return { ok: false, error: "invalid_why" };
+  let why = String(body?.why ?? "").trim().replace(/\s+/g, " ");
+  if (why.length > p.whyMax) return { ok: false, error: "invalid_why" };
+  if (!why) why = task.label;
 
   let signal = null;
   const rawSignal = String(body?.signalUrl ?? "").trim();
-  if (rawSignal || type !== "discover") { // (discover is legacy; never reaches here under v2)
+  if (task.proof.signal === "required") {
+    signal = parseStatusUrl(rawSignal);
+    if (!signal) return { ok: false, error: "invalid_signal_url" };
+    if (signal.handle !== playerHandle) return { ok: false, error: "signal_not_by_player" };
+  } else if (rawSignal) {
+    // Optional extra proof (e.g. a profile/post link). Must still be the player's own post when it is a status link.
     signal = parseStatusUrl(rawSignal);
     if (!signal) return { ok: false, error: "invalid_signal_url" };
     if (signal.handle !== playerHandle) return { ok: false, error: "signal_not_by_player" };
@@ -132,19 +157,17 @@ export function validateSubmission(body, playerHandle, p = SIGNAL_POLICY) {
 
   let target = null;
   const rawTarget = String(body?.targetUrl ?? "").trim();
-  if (rawTarget) {
+  if (task.proof.target === "om_post" || task.proof.target === "non_om_post") {
+    if (!rawTarget) return { ok: false, error: "target_required" };
     const st = parseStatusUrl(rawTarget);
-    if (st) target = { key: st.statusId, url: st.url, handle: st.handle };
-    else if (type === "discover" || type === "standalone" || type === "thread") {
-      const pr = parseProfileUrl(rawTarget);
-      if (pr) target = { key: "profile:" + pr.handle, url: pr.url, handle: pr.handle };
-    }
-    if (!target) return { ok: false, error: "invalid_target_url" };
-  } else if (type !== "standalone" && type !== "thread") {
-    return { ok: false, error: "target_required" };
+    if (!st) return { ok: false, error: "invalid_target_url" };
+    const isOm = p.omHandles.includes(st.handle);
+    if (task.proof.target === "om_post" && !isOm) return { ok: false, error: "target_not_om" };
+    if (task.proof.target === "non_om_post" && isOm) return { ok: false, error: "target_is_om" };
+    if (st.handle === playerHandle) return { ok: false, error: "target_is_self" };
+    target = { key: `${type}:${st.statusId}`, url: st.url, handle: st.handle, statusId: st.statusId };
   }
-  if (signal && target && signal.statusId === target.key) return { ok: false, error: "signal_equals_target" };
-  if (target && target.handle === playerHandle && type !== "standalone" && type !== "thread") return { ok: false, error: "target_is_self" };
+  if (signal && target && signal.statusId === target.statusId) return { ok: false, error: "signal_equals_target" };
 
   return {
     ok: true,

@@ -81,7 +81,7 @@ async function submit(worker, key, handle, over = {}) {
     method: "POST",
     headers: { ...preview, "X-Player-Key": key },
     body: {
-      type: "reply",
+      type: "reply_non_om",
       topic: "rwa",
       why: "Thread on RWA allocation; added a treasury allocation question.",
       signalUrl: `https://x.com/${handle}/status/${sid()}`,

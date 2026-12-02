@@ -4,7 +4,7 @@
  * - Credits are written ONLY by reviewer approval (admin token). Players can never self-award.
  * - While SIGNALS_OPEN !== "1", player endpoints require a valid admin preview header (owner preview / smoke tests).
  */
-import { SIGNAL_POLICY, REFERRAL_POLICY, referralL1Points, referralL2Points, capReferralGrant, canonHandle, validateSubmission, cleanOutcomes, signalBaseCredits, signalBonusCredits, currentTimeMs, isSeasonStarted, seasonNotStartedBody, isSeasonEnded, seasonEndedBody } from "./policy.js";
+import { SIGNAL_POLICY, REFERRAL_POLICY, referralL1Points, referralL2Points, capReferralGrant, canonHandle, validateSubmission, cleanOutcomes, signalBaseCredits, signalBonusCredits, currentTimeMs, isSeasonStarted, seasonNotStartedBody, isSeasonEnded, seasonEndedBody, taskDef, isRejectCode, rejectMessage } from "./policy.js";
 import { randomId, randomBytes, sha256Hex, timingSafeEqual } from "../lib/crypto.js";
 import { rateLimit } from "../lib/rate.js";
 import { verifyRefToken, readCookie, REF_COOKIE } from "./referral-link.js";
@@ -74,14 +74,14 @@ export async function requireAdmin(env, request) {
 }
 
 /** Player endpoints are open only when SIGNALS_OPEN=1, or with a valid X-Admin-Preview header (owner preview). */
-async function gateOpen(env, request) {
+export async function gateOpen(env, request) {
   if (env.SIGNALS_OPEN === "1") return { ok: true, preview: false };
   const hdr = request.headers.get("X-Admin-Preview") || "";
   if (hdr && (await tokenMatches(env, hdr))) return { ok: true, preview: true };
   return { ok: false, status: 503, error: "signals_not_open" };
 }
 
-async function loadPlayerByKey(env, request) {
+export async function loadPlayerByKey(env, request) {
   const key = request.headers.get("X-Player-Key") || "";
   if (!key || key.length < 20 || key.length > 200) return null;
   const h = await sha256Hex(key);
@@ -99,6 +99,8 @@ function publicSignal(r) {
     tier: r.tier,
     credits: (Number(r.base_credits) || 0) + (Number(r.bonus_credits) || 0),
     rejectReason: r.reject_reason,
+    rejectCode: isRejectCode(r.reject_reason) ? r.reject_reason : null,
+    rejectMessage: rejectMessage(r.reject_reason),
     submittedAt: r.submitted_at,
     reviewedAt: r.reviewed_at,
   };
@@ -238,8 +240,46 @@ export async function handleMe(env, request) {
     },
     referrals: await referralStats(env, p.id, s),
     signals: (sig.results || []).map(publicSignal),
+    taskUsage: await taskUsage(env, p.id, s, utcDay(currentTimeMs(env))),
     limits: { perDay: SIGNAL_POLICY.maxSubmissionsPerDay, pendingMax: SIGNAL_POLICY.maxPendingTotal },
   }];
+}
+
+const utcDay = (ms) => new Date(ms).toISOString().slice(0, 10);
+
+/** Per-task usage for a player: { [type]: { season, today } } counting pending + approved claims (rejected ones free the slot). */
+async function taskUsage(env, playerId, seasonNum, day) {
+  const rows = (await env.DB.prepare(
+    `SELECT signal_type AS t, COUNT(*) AS season_n, SUM(CASE WHEN submitted_day = ? THEN 1 ELSE 0 END) AS today_n
+     FROM signals WHERE player_id = ? AND season = ? AND status IN ('pending','approved') GROUP BY signal_type`
+  ).bind(day, playerId, seasonNum).all()).results || [];
+  return Object.fromEntries(rows.map((r) => [r.t, { season: Number(r.season_n) || 0, today: Number(r.today_n) || 0 }]));
+}
+
+/**
+ * Season 1 per-task cap check. statuses: which rows occupy a slot (submit: pending+approved; approve: approved only).
+ * Returns null when allowed, else an error body. excludeId skips the row being approved.
+ */
+async function taskCapError(env, { playerId, seasonNum, type, day, targetHandle, statuses, excludeId = null }) {
+  const task = taskDef(type);
+  if (!task) return null; // legacy types: only the generic limits apply
+  const inList = statuses.map((x) => `'${x}'`).join(",");
+  const ex = excludeId ? "AND id != ?" : "";
+  if (task.cap === "once") {
+    const stmt = env.DB.prepare(`SELECT COUNT(*) AS n FROM signals WHERE player_id = ? AND season = ? AND signal_type = ? AND status IN (${inList}) ${ex}`);
+    const n = Number((await (excludeId ? stmt.bind(playerId, seasonNum, type, excludeId) : stmt.bind(playerId, seasonNum, type)).first())?.n) || 0;
+    if (n >= 1) return { ok: false, error: "task_cap_reached", task: type, cap: "once", rejectCode: "cap_or_duplicate", note: "This task counts once per season." };
+    return null;
+  }
+  const stmt = env.DB.prepare(`SELECT COUNT(*) AS n FROM signals WHERE player_id = ? AND season = ? AND signal_type = ? AND submitted_day = ? AND status IN (${inList}) ${ex}`);
+  const n = Number((await (excludeId ? stmt.bind(playerId, seasonNum, type, day, excludeId) : stmt.bind(playerId, seasonNum, type, day)).first())?.n) || 0;
+  if (n >= task.perDay) return { ok: false, error: "task_cap_reached", task: type, cap: `${task.perDay}/day`, limit: task.perDay, rejectCode: "cap_or_duplicate", note: `This task counts ${task.perDay} time${task.perDay === 1 ? "" : "s"} per UTC day.` };
+  if (task.distinctTargets && targetHandle) {
+    const st2 = env.DB.prepare(`SELECT COUNT(*) AS n FROM signals WHERE player_id = ? AND season = ? AND signal_type = ? AND submitted_day = ? AND target_handle = ? AND status IN (${inList}) ${ex}`);
+    const m = Number((await (excludeId ? st2.bind(playerId, seasonNum, type, day, targetHandle, excludeId) : st2.bind(playerId, seasonNum, type, day, targetHandle)).first())?.n) || 0;
+    if (m >= 1) return { ok: false, error: "target_daily_limit", limit: 1, rejectCode: "cap_or_duplicate", note: "Each reply on a non-OM post must be on a different account each day." };
+  }
+  return null;
 }
 
 export async function handleSubmit(env, request, body) {
@@ -247,10 +287,14 @@ export async function handleSubmit(env, request, body) {
   if (!gate.ok) return [gate.status, { ok: false, error: gate.error }];
   const p = await loadPlayerByKey(env, request);
   if (!p) return [401, { ok: false, error: "player_unauthorized" }];
-  if (isSeasonEnded(currentTimeMs(env), season(env))) return [409, seasonEndedBody()];
+  const nowMs = currentTimeMs(env);
+  if (isSeasonEnded(nowMs, season(env))) return [409, seasonEndedBody()];
   const v = validateSubmission(body, p.handle);
   if (!v.ok) return [400, { ok: false, error: v.error }];
-  const day = new Date().toISOString().slice(0, 10);
+  // Season 1 tasks are daily-capped by UTC day, so claims made before launch would add extra daily slots. Refuse them.
+  if (!isSeasonStarted(nowMs)) return [409, seasonNotStartedBody()];
+  const day = utcDay(nowMs);
+  const s = season(env);
   const counts = await env.DB.prepare(
     `SELECT SUM(CASE WHEN submitted_day = ? THEN 1 ELSE 0 END) AS today, SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending
      FROM signals WHERE player_id = ?`
@@ -263,24 +307,18 @@ export async function handleSubmit(env, request, body) {
   }
   if (v.value.targetKey) {
     const dupT = await env.DB.prepare(`SELECT 1 FROM signals WHERE player_id = ? AND target_key = ?`).bind(p.id, v.value.targetKey).first();
-    if (dupT) return [409, { ok: false, error: "duplicate_target", note: "One signal per target post per player." }];
+    if (dupT) return [409, { ok: false, error: "duplicate_target", note: "One claim per post for this task." }];
   }
-  // points-tasks-v1: one claim per target ACCOUNT per player per UTC day (on top of one claim per target post).
-  if (v.value.targetHandle) {
-    const sameAcct = await env.DB.prepare(`SELECT COUNT(*) AS n FROM signals WHERE player_id = ? AND target_handle = ? AND submitted_day = ?`)
-      .bind(p.id, v.value.targetHandle, day).first();
-    if ((Number(sameAcct?.n) || 0) >= SIGNAL_POLICY.maxClaimsPerTargetAccountPerDay) {
-      return [409, { ok: false, error: "target_daily_limit", limit: SIGNAL_POLICY.maxClaimsPerTargetAccountPerDay, note: "One claim per target account per day." }];
-    }
-  }
+  const capErr = await taskCapError(env, { playerId: p.id, seasonNum: s, type: v.value.type, day, targetHandle: v.value.targetHandle, statuses: ["pending", "approved"] });
+  if (capErr) return [409, capErr];
   const id = randomId(16);
-  const now = new Date().toISOString();
+  const now = new Date(nowMs).toISOString();
   try {
     await env.DB.prepare(
       `INSERT INTO signals (id, player_id, season, signal_type, signal_url, signal_key, target_url, target_key, target_handle, topic, onmx_mentioned, why, status, submitted_at, submitted_day, preview)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`
     ).bind(
-      id, p.id, season(env), v.value.type, v.value.signalUrl, v.value.signalKey, v.value.targetUrl, v.value.targetKey, v.value.targetHandle,
+      id, p.id, s, v.value.type, v.value.signalUrl, v.value.signalKey, v.value.targetUrl, v.value.targetKey, v.value.targetHandle,
       v.value.topic, v.value.onmxMentioned ? 1 : 0, v.value.why, now, day, gate.preview || p.preview ? 1 : 0
     ).run();
   } catch (e) {
@@ -435,6 +473,10 @@ export async function adminApprove(env, id, body) {
   if (row.status !== "pending") return [409, { ok: false, error: "not_pending", status: row.status }];
   const blocked = seasonGuard(env, row.season);
   if (blocked) return blocked;
+  // Defense in depth: never approve past a Season 1 task cap (approved rows only), even if several were pending.
+  const capErr = await taskCapError(env, { playerId: row.player_id, seasonNum: row.season, type: row.signal_type, day: row.submitted_day,
+    targetHandle: row.target_handle, statuses: ["approved"], excludeId: id });
+  if (capErr) return [409, { ...capErr, note: (capErr.note || "") + " Reject this claim with code cap_or_duplicate." }];
   const outcomes = cleanOutcomes(body.outcomes || {});
   const base = signalBaseCredits(row.signal_type, tier);
   const bonus = signalBonusCredits(outcomes, row.signal_type);
@@ -460,17 +502,23 @@ export async function adminApprove(env, id, body) {
   return [200, { ok: true, id, status: "approved", tier, baseCredits: base, bonusCredits: bonus, referral }];
 }
 
+/**
+ * Reject with one of the 7 standardized reason codes (src/season1-tasks.js REJECT_REASONS).
+ * body.code (preferred) or body.reason holding a code. signals.reject_reason stores the code; an optional free-text
+ * body.note goes to reviewer_note (internal). Players see the code's player message.
+ */
 export async function adminReject(env, id, body) {
-  const reason = String(body.reason ?? "").trim().slice(0, 300);
-  if (reason.length < 3) return [400, { ok: false, error: "reason_required" }];
+  const code = String(body.code ?? body.reason ?? "").trim();
+  if (!isRejectCode(code)) return [400, { ok: false, error: "invalid_reject_code", note: "Use one of the standardized reject reason codes." }];
+  const note = String(body.note ?? "").trim().slice(0, 500) || null;
   const upd = await env.DB.prepare(
-    `UPDATE signals SET status = 'rejected', reject_reason = ?, base_credits = 0, bonus_credits = 0, reviewed_at = ? WHERE id = ? AND status = 'pending'`
-  ).bind(reason, new Date().toISOString(), id).run();
+    `UPDATE signals SET status = 'rejected', reject_reason = ?, reviewer_note = COALESCE(?, reviewer_note), base_credits = 0, bonus_credits = 0, reviewed_at = ? WHERE id = ? AND status = 'pending'`
+  ).bind(code, note, new Date().toISOString(), id).run();
   if (!upd.meta?.changes) {
     const r = await env.DB.prepare(`SELECT status FROM signals WHERE id = ?`).bind(id).first();
     return r ? [409, { ok: false, error: "not_pending", status: r.status }] : [404, { ok: false, error: "not_found" }];
   }
-  return [200, { ok: true, id, status: "rejected" }];
+  return [200, { ok: true, id, status: "rejected", rejectCode: code, rejectMessage: rejectMessage(code) }];
 }
 
 /** Update metrics/outcomes on an approved signal (24–72h follow-up). Recomputes the bonus row. */
@@ -518,7 +566,10 @@ export async function adminRevoke(env, id, body) {
 }
 
 const LOG_COLUMNS = ["Date", "Contributor", "X Handle", "Target Account", "Target Post URL", "Signal URL", "Signal Type", "Topic", "ONMX Mentioned?", "Why Relevant", "Quality", "Impressions", "Replies Generated", "Likes", "Target Replied/Quoted?", "KOL Followed? (legacy)", "Outcome / Notes", "Reward Status"];
-const TYPE_LABEL = { reply: "Reply to a target", thread: "Qualifying thread", quote: "Quote Post (legacy)", connect: "Connect (legacy)", discover: "Discover (legacy)", standalone: "Standalone (legacy)" };
+const TYPE_LABEL = { pin_post: "Pin an OM post", bio_tag: "Add $ONMX to bio", meme: "Meme / image / video", follow_om: "Follow Onchain Matrix",
+  orig_post: "Original ONMX post", thread: "Start a thread", quote_om: "Quote an OM post", reply_om: "Reply to an OM post",
+  reply_non_om: "Reply to a relevant non-OM post", like_om: "Like an OM post", repost_om: "Repost an OM post", translate_post: "Translate a key post",
+  reply: "Reply to a target (legacy)", quote: "Quote Post (legacy)", connect: "Connect (legacy)", discover: "Discover (legacy)", standalone: "Standalone (legacy)" };
 const TOPIC_LABEL = { rwa: "RWA", bnb: "BNB", treasury: "Treasury", defi: "DeFi", stablecoin: "Stablecoin", credit: "Credit", macro: "Macro", tokenomics: "Tokenomics", data: "Data", other: "Other" };
 
 function csvCell(v) {
@@ -538,7 +589,7 @@ export async function adminCsv(env, url) {
     const o = r.outcomes || {};
     const flags = [o.directInterest && "Direct ONMX interest", o.introduction && "Introduction / partnership lead"].filter(Boolean).join("; ");
     const notes = [flags, o.notes, r.reviewerNote].filter(Boolean).join(" | ");
-    const reward = r.status === "approved" ? `Approved: ${r.credits} points` : r.status === "rejected" ? `Rejected: ${r.rejectReason || ""}` : "Pending review";
+    const reward = r.status === "approved" ? `Approved: ${r.credits} points` : r.status === "rejected" ? `Rejected: ${r.rejectCode || r.rejectReason || ""}` : "Pending review";
     lines.push([
       r.submittedAt.slice(0, 10), r.handle.slice(1), r.handle, r.targetHandle || "", r.targetUrl || "", r.signalUrl || "",
       TYPE_LABEL[r.type] || r.type, TOPIC_LABEL[r.topic] || r.topic, yn(r.onmxMentioned), r.why,

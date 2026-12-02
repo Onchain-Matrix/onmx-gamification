@@ -11,10 +11,11 @@ export const POLICY = Object.freeze({
   capPoints: POINTS_TASKS_POLICY.deposit.capPointsPerSeason,  // 250
   coefficient: POINTS_TASKS_POLICY.deposit.coefficient,      // 5
   seasonNumber: 1,
-  // Owner-approved Season 1 schedule: Wed Dec 2 12:00 PM ET → Wed Dec 23 12:00 PM ET (owner postponement Nov 30 2026; was Nov 30 → Dec 21). Matches src/config.js SEASON.
-  seasonStart: "2026-12-02T12:00:00-05:00",
-  seasonEnd: "2026-12-23T12:00:00-05:00",
-  lifetimeStart: "2026-12-02T12:00:00-05:00",
+  // Owner-approved Season 1 schedule (handoff t95u, Dec 2 2026): Fri Dec 4 12:00 PM ET → Fri Dec 25 12:00 PM ET
+  // (2026-12-04T17:00:00Z → 2026-12-25T17:00:00Z; was Wed Dec 2 → Wed Dec 23). Matches src/config.js SEASON.
+  seasonStart: "2026-12-04T12:00:00-05:00",
+  seasonEnd: "2026-12-25T12:00:00-05:00",
+  lifetimeStart: "2026-12-04T12:00:00-05:00",
   // Pre-launch purchases stay UNASSIGNED until owner instruction — never silently backdated.
   prelaunchAssignment: "unassigned",
   nextSeasonNumber: 2, // explicit queue target for same-season subsequent purchases
@@ -137,6 +138,7 @@ export function publicConfig(env) {
       receiptVerification: "decoder_implemented_grants_off",
       rpc: rpcConfigured,
       productionGrantsEnabled: false,
+      walletCollectionEnabled: env.WALLET_COLLECTION_ENABLED === "1",
       ordinaryPlayRequiresWallet: false,
       eip1271: rpcConfigured ? "optional_eth_call" : "unsupported_without_rpc",
     },

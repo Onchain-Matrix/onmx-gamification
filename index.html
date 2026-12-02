@@ -79,8 +79,27 @@ h3{margin:0 0 6px;font-size:12px;letter-spacing:.1em;text-transform:uppercase;co
 .how-rules-body h4{margin:10px 0 4px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--violet-text);font-family:Orbitron,Inter,sans-serif}
 .how-rules-body p,.how-rules-body li{font-size:13px;color:var(--mute);margin:0 0 6px}
 .how-rules-body ul{margin:0 0 8px;padding-left:18px}
-@media (max-width:640px){.play-tiles{grid-template-columns:1fr 1fr}}
+@media (max-width:640px){.play-tiles{grid-template-columns:1fr 1fr}.wave-tabs button{font-size:12px}}
+@media (max-width:420px){.play-tiles{grid-template-columns:1fr}}
 .extra{transition:opacity .2s}.compact .extra{display:none}
+/* Season 1 wave tabs (navigation only — every wave is open all season) */
+.wave-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:10px 0 4px}
+.wave-tabs button{min-height:44px;min-width:0;border-radius:10px;border:1px solid var(--line);background:rgba(8,17,33,.55);color:var(--txt);font:700 13px/1.15 Orbitron,Inter,sans-serif;padding:6px 8px;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.wave-tabs button small{font:500 10px/1.2 Inter,sans-serif;color:var(--mute);overflow-wrap:anywhere}
+.wave-tabs button.on{background:linear-gradient(135deg,rgba(7,233,251,.22),rgba(139,79,245,.22));border-color:var(--cyan)}
+.wave-panel[hidden]{display:none}
+.wave-open{font-size:12px;color:var(--mute);margin:4px 0 0}
+.task-meta{display:flex;flex-wrap:wrap;gap:4px;margin:0 0 6px}
+.task-chip{display:inline-block;font-size:10.5px;border-radius:99px;padding:1px 7px;border:1px solid var(--line);color:var(--mute)}
+.task-chip.stay{color:#ffd27a;border-color:rgba(255,210,122,.45)}
+.task-chip.cat{color:var(--violet-text,#b79cff)}
+/* FAQ */
+.faq-search{display:flex;gap:8px;margin:6px 0 8px}
+.faq-search input{flex:1 1 auto;min-width:0;min-height:44px}
+.faq-list details{border-top:1px solid rgba(255,255,255,.08);padding:2px 0}
+.faq-list summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-size:13px;font-weight:700;color:var(--txt);overflow-wrap:anywhere}
+.faq-list p{margin:0 0 10px;font-size:13px;color:var(--mute)}
+.sgform .task-hint{font-size:12px;color:var(--mute)}
 footer{font-size:12px;color:var(--mute);margin-top:16px}
 @media (max-width:640px){.rewards{grid-template-columns:1fr}.row{grid-template-columns:36px 1fr auto;gap:6px}.pts .n{font-size:16px}.row .pts .unit{display:none}.hero{grid-template-columns:1fr}.brand img{height:34px}.bar i{width:5px;height:12px}}
 html{scroll-behavior:smooth}
@@ -214,6 +233,10 @@ label.inl{display:inline-flex;gap:8px;align-items:center;text-transform:none;let
 <section class="card how extra" id="how"><h3>How to Play</h3>
 <div id="howBody"></div>
 </section>
+<section class="card extra" id="faq" aria-label="FAQ"><h3>FAQ</h3>
+<form class="faq-search" id="faqForm" autocomplete="off" role="search"><input id="faqQ" type="search" placeholder="Search the FAQ (e.g. wallet, waves, prize)" aria-label="Search the FAQ" maxlength="80"></form>
+<div class="faq-list" id="faqList" aria-live="polite"></div>
+</section>
 
 <section class="card extra" id="claimsApiPanel" aria-label="Optional seed claim" hidden>
   <h3>Optional seed claim</h3>
@@ -224,12 +247,12 @@ label.inl{display:inline-flex;gap:8px;align-items:center;text-transform:none;let
 </div>
 </div>
 <script type="module">
-const ASSET_V = "20261201-mobile1";
+const ASSET_V = "20261202-season1handoff1";
 const ASSET_BASE = "/onmx-gamification/";
 async function __onmxMain() {
 try {
 const E = await import(ASSET_BASE + "src/engine.js?v=" + ASSET_V);
-const { CONFIG, SEASON, SEASON_HISTORY, PUBLIC_UI, PRIZE_COPY, SIGNALS, HOW_TO_PLAY, howToPlayTasks, howToPlayRules, pointsModelCopy, REFERRAL_POLICY, referralTierHeadline, referralTierRangeLabel, referralHowToCopy, referralRulesLines, toInstantMs, seasonStatus, completedSeasons, cumulativeChampionship, treasuryBuyPoints, proposedPrizeGrowthUsd } = await import(ASSET_BASE + "src/config.js?v=" + ASSET_V);
+const { CONFIG, SEASON, SEASON_HISTORY, PUBLIC_UI, PRIZE_COPY, SIGNALS, HOW_TO_PLAY, WAVES, FAQ_ENTRIES, searchFaq, howToPlayTasks, howToPlayRules, pointsModelCopy, REFERRAL_POLICY, referralTierHeadline, referralTierRangeLabel, referralHowToCopy, referralRulesLines, toInstantMs, seasonStatus, completedSeasons, cumulativeChampionship, treasuryBuyPoints, proposedPrizeGrowthUsd } = await import(ASSET_BASE + "src/config.js?v=" + ASSET_V);
 const R = await import(ASSET_BASE + "src/referral.js?v=" + ASSET_V);
 const CURRENT_SEASON = SEASON.number;
 const LIFETIME_START = SEASON.lifetimeStart;
@@ -266,7 +289,7 @@ function fmtSeasonInstant(iso) {
 const launchLabel = fmtSeasonInstant(LIFETIME_START);
 const seasonStartLabel = fmtSeasonInstant(SEASON.start);
 const seasonEndLabel = fmtSeasonInstant(SEASON.end);
-// Friendly short form, e.g. "Wednesday, Dec 2 at 12:00 PM ET" (season time zone is America/New_York ⇒ "ET").
+// Friendly short form, e.g. "Friday, Dec 4 at 12:00 PM ET" (season time zone is America/New_York ⇒ "ET").
 function fmtShort(iso, withTime = true) {
   const dt = new Date(toInstantMs(iso));
   const day = new Intl.DateTimeFormat("en-US", { weekday: "long", month: "short", day: "numeric", timeZone: SEASON.timeZone }).format(dt);
@@ -277,7 +300,7 @@ const seasonStartShort = fmtShort(SEASON.start);
 const seasonEndShort = fmtShort(SEASON.end);
 const seasonWeeks = Math.round((toInstantMs(SEASON.end) - toInstantMs(SEASON.start)) / (7 * 864e5));
 const weeksWord = ["zero","one","two","three","four","five","six","seven","eight"][seasonWeeks] || String(seasonWeeks);
-// e.g. "Season 1 starts Wednesday, Dec 2 at 12:00 PM ET and runs three weeks, through Wednesday, Dec 23 at 12:00 PM ET."
+// e.g. "Season 1 starts Friday, Dec 4 at 12:00 PM ET and runs three weeks, through Friday, Dec 25 at 12:00 PM ET."
 const windowCopy = (subject = `Season ${CURRENT_SEASON}`) => `${subject} starts ${seasonStartShort} and runs ${weeksWord} week${seasonWeeks === 1 ? "" : "s"}, through ${seasonEndShort}.`;
 const SEASON_WINDOW_COPY = windowCopy();
 
@@ -296,16 +319,20 @@ document.getElementById("prizeCopy").innerHTML = esc(PRIZE_COPY) + (UI.showPrize
   ? ` <b>Proposed</b> treasury-linked growth (separate, USD not BNB): ${((SEASON.prizes.growthPctOfRaisedUsd||0)*100).toFixed(0)}% of cumulative raised USD — sample raised $${fmt(sampleRaised)} ⇒ <b>$${fmt(growthUsd)}</b>. Not added into the $${fmt(SEASON.prizes.usdTotal)} prize; not a funded guarantee.`
   : "");
 
-// How to Play: points-tasks-v1 tiles (all rewards in POINTS) + Invite tile; rules collapsed below.
+// How to Play: season1-tasks-v1 — 12 flat-point tasks behind Wave 1 / 2 / 3 tabs (navigation only; all waves open all season).
 let SG = null;
+let waveOn = 1;
 function renderHow(sigOn = !!UI.signals, refOn = !!UI.referral, preview = false) {
-const pendingTag = `<span class="play-tag">${esc(HOW_TO_PLAY.pendingTag)}</span>`;
-const taskTiles = howToPlayTasks().map(t => `<article class="play-tile${t.status === "pending" ? " is-pending" : ""}" data-tile="${esc(t.id)}" data-status="${esc(t.status)}">
-  <h4>${esc(t.label)}${t.status === "pending" ? " " + pendingTag : ""}</h4>
+const tiles = howToPlayTasks();
+const tileHtml = t => `<article class="play-tile" data-tile="${esc(t.id)}" data-status="${esc(t.status)}" data-wave="${t.wave}">
+  <h4>${esc(t.label)}</h4>
   <div class="play-pts">${esc(t.reward)}</div>
-  ${t.sub ? `<div class="play-tiers">${esc(t.sub)}</div>` : ""}
+  <div class="task-meta"><span class="task-chip" data-cap>${esc(t.cap)}</span>${t.stayUntilSeasonEnd ? `<span class="task-chip stay">Stay until season end</span>` : ""}<span class="task-chip cat">${esc(t.category)}</span></div>
   <p>${esc(t.desc)}</p>
-</article>`).join("");
+</article>`;
+const waveTabs = `<div class="wave-tabs" role="tablist" aria-label="Season ${CURRENT_SEASON} waves">${WAVES.map(w => `<button type="button" role="tab" id="waveTab${w.id}" data-wave-tab="${w.id}" aria-controls="wavePanel${w.id}" aria-selected="${w.id === waveOn}" class="${w.id === waveOn ? "on" : ""}">${esc(w.label)}<small>${esc(w.title)}</small></button>`).join("")}</div>
+<p class="wave-open" id="waveOpenNote">All three waves are open for the whole season — the tabs only group the tasks.</p>
+${WAVES.map(w => `<div class="wave-panel" role="tabpanel" id="wavePanel${w.id}" aria-labelledby="waveTab${w.id}" data-wave-panel="${w.id}"${w.id === waveOn ? "" : " hidden"}><div class="play-tiles">${tiles.filter(t => t.wave === w.id).map(tileHtml).join("")}</div></div>`).join("")}`;
 const refRules = referralRulesLines(REFERRAL_POLICY);
 const invite = `<article class="play-tile play-invite" data-tile="invite">
   <h4>${esc(HOW_TO_PLAY.inviteTitle)}</h4>
@@ -316,8 +343,9 @@ const invite = `<article class="play-tile play-invite" data-tile="invite">
 const R = howToPlayRules();
 const M = pointsModelCopy();
 document.getElementById("howBody").innerHTML = `
-<p class="note">Do verified contribution work to earn <b>points</b>. ${esc(M.season)} No wallet needed to play Season 1. Before rewards are paid, you'll link your X account and wallet.</p>
-<div class="play-tiles">${taskTiles}${invite}</div>
+<p class="note">Do verified contribution work to earn <b>points</b>. ${esc(M.season)} Every task is flat points and checked by the Referee. No wallet needed to play Season 1. Before rewards are paid, you'll link your X account and wallet.</p>
+${waveTabs}
+<div class="play-tiles">${invite}</div>
 <p class="note play-provisional">${esc(HOW_TO_PLAY.provisionalNote)}</p>
 <p class="note play-prize"><b>${esc(PRIZE_COPY)}</b> Paid at the end of Season 1.</p>
 <p class="note play-units" id="howModel"><b>Points and Credits:</b> ${esc(M.season)} ${esc(M.conversion)} ${esc(M.championship)} <i>(provisional)</i></p>
@@ -328,12 +356,13 @@ ${UI.showAirdropConversion ? `<p class="note"><b>Two rewards:</b> (1) ${esc(PRIZ
   <div class="how-rules-body">
     <h4>Registration</h4>
     <p>${esc(R.registration)}</p>
+    <h4>Waves</h4>
+    <p>${esc(R.wavesOpen)}</p>
     <h4>Target accounts</h4>
     <p>${esc(R.targets)}</p>
     <h4>Anti-farming</h4>
     <ul>
       <li>${esc(R.threadDistinct)}</li>
-      <li>${esc(R.impressionsPending)} ${pendingTag}</li>
     </ul>
     <h4>Claim limits</h4>
     <ul>
@@ -352,10 +381,23 @@ ${UI.showAirdropConversion ? `<p class="note"><b>Two rewards:</b> (1) ${esc(PRIZ
     </ul>
     <h4>Referee checks</h4>
     <p>${esc(R.referee)}</p>
-    <p><b>Always:</b> No follow-for-points, no retweet-for-points, no mass tagging. Quality beats volume.</p>
+    <p><b>Always:</b> No bought, fake or coordinated engagement, and no mass tagging. Quality beats volume.</p>
   </div>
 </details>`;
+document.querySelectorAll("#howBody [data-wave-tab]").forEach(b => b.onclick = () => {
+  waveOn = Number(b.dataset.waveTab);
+  document.querySelectorAll("#howBody [data-wave-tab]").forEach(x => { const on = x === b; x.classList.toggle("on", on); x.setAttribute("aria-selected", on); });
+  document.querySelectorAll("#howBody [data-wave-panel]").forEach(p => { p.hidden = Number(p.dataset.wavePanel) !== waveOn; });
+});
 }
+// FAQ: static search over src/faq-data.js (same entries the Worker seeds into faq_entries / serves at GET /v1/faq).
+function renderFaq(q = "") {
+  const hits = searchFaq(q, FAQ_ENTRIES);
+  document.getElementById("faqList").innerHTML = hits.length
+    ? hits.map(e => `<details data-faq="${esc(e.id)}"><summary>${esc(e.question)}</summary><p>${esc(e.answer)}</p></details>`).join("")
+    : `<p class="note" data-faq-empty>No FAQ matches “${esc(q)}”. Try another word.</p>`;
+}
+{ const fq = document.getElementById("faqQ"); if (fq) { fq.oninput = () => renderFaq(fq.value); document.getElementById("faqForm").onsubmit = ev => { ev.preventDefault(); renderFaq(fq.value); }; } renderFaq(); }
 if (UI.signals) SG = await import(ASSET_BASE + "src/signals-ui.js?v=" + ASSET_V);
 renderHow();
 

@@ -4,6 +4,7 @@
  * Points come only from reviewer approval in the Worker; this client never computes or stores awards.
  */
 import { referralPanelCopy } from "./referral-tiers.js";
+import { SEASON1_TASKS, SEASON1_TASK_BY_ID, WAVES, capLabel, rejectMessage } from "./season1-tasks.js";
 
 const PLAYER_KEY = "onmx_player_v1";
 const PREVIEW_KEY = "onmx_admin_preview";
@@ -12,28 +13,54 @@ const REF_LINK_KEY = "onmx_ref_link_v1"; // signed token from a /referral/<handl
 const REF_LINK_MAX_MS = 30 * 864e5;
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-// points-tasks-v1: only reply + thread can be submitted. Legacy labels kept to display older rows.
-const SUBMIT_TYPES = { reply: "Reply to a target", thread: "Qualifying thread" };
-const TYPE_LABEL = { ...SUBMIT_TYPES, quote: "Quote post", connect: "Connect", discover: "Discover", standalone: "Standalone post" };
+// season1-tasks-v1: the 12 Season 1 tasks can be submitted (grouped by wave; all waves open). Legacy labels kept to display older rows.
+const SUBMIT_TYPES = Object.fromEntries(SEASON1_TASKS.map((t) => [t.id, t.label]));
+const TYPE_LABEL = { ...SUBMIT_TYPES, reply: "Reply to a target", quote: "Quote post", connect: "Connect", discover: "Discover", standalone: "Standalone post" };
+/** Proof fields per task: which links the form asks for (mirrors worker validateSubmission). */
+export function taskFormSpec(type) {
+  const t = SEASON1_TASK_BY_ID[type];
+  if (!t) return null;
+  const sig = t.proof.signal === "required";
+  const tgt = t.proof.target;
+  return {
+    type, label: t.label, points: t.points, cap: capLabel(t), stay: !!t.stayUntilSeasonEnd,
+    signal: sig ? { required: true, label: type === "thread" ? "First post of your thread" : type === "translate_post" ? "Your translated post" : "Your post link" } : null,
+    target: tgt === "none" ? null : { required: true, label: tgt === "om_post" ? (type === "translate_post" ? "Onchain Matrix post you translated" : "Onchain Matrix post link") : "Post you replied to (another account, not Onchain Matrix)" },
+    note: tgt === "none" && !sig ? "No link needed — the Referee checks your X profile." : "",
+  };
+}
+export function taskOptionsHtml() {
+  return WAVES.map((w) => `<optgroup label="${esc(w.label)} — ${esc(w.title)}">${SEASON1_TASKS.filter((t) => t.wave === w.id)
+    .map((t) => `<option value="${t.id}">${esc(t.label)} · ${t.points} points · ${esc(capLabel(t))}</option>`).join("")}</optgroup>`).join("");
+}
+/** Player-facing text for a rejected claim: standardized code message, else the stored reason. */
+export function rejectText(s) {
+  return (s && (s.rejectMessage || rejectMessage(s.rejectCode || s.rejectReason))) || "";
+}
 const TOPIC_LABEL = { rwa: "RWA / tokenization", bnb: "BNB Chain", treasury: "Treasury", defi: "DeFi / yield", stablecoin: "Stablecoins", credit: "Lending / credit", macro: "Macro / liquidity", tokenomics: "Protocol economics", data: "Onchain data", other: "Other" };
 const ERR = {
   invalid_handle: "Enter a valid X handle (1–15 letters, numbers or _).",
   handle_taken: "That handle is already registered. If it is yours, contact the team.",
   self_referral: "You can't use your own referral link.",
-  invalid_type: "Pick a signal type.",
+  invalid_type: "Pick a task.",
   invalid_topic: "Pick a topic.",
-  invalid_why: "Say in 10–280 characters why Onchain Matrix was relevant.",
+  invalid_why: "Keep the note under 280 characters.",
   invalid_signal_url: "Signal link must be an x.com post link (x.com/you/status/…).",
   signal_not_by_player: "The signal link must be a post from your registered handle.",
-  target_required: "Add the link to the target post you replied to.",
+  target_required: "Add the post link this task needs.",
+  target_not_om: "This task needs a post from @Onchain_Matrix.",
+  target_is_om: "This task is for replies to other accounts. Use \"Reply to an OM post\" for Onchain Matrix posts.",
+  task_cap_reached: "You already reached the limit for this task (once per season, or its daily limit). Try another task or come back after the UTC day resets.",
+  season_not_started: "Season 1 hasn't started yet. Claims open at launch.",
+  season_ended: "Season 1 has ended. Claims are closed.",
   invalid_target_url: "Target must be an x.com post link.",
   signal_equals_target: "Signal and target can't be the same post.",
   target_is_self: "The target should be someone else's post.",
   duplicate_signal: "That signal was already submitted.",
-  duplicate_target: "You already submitted a claim for that post. One claim per reply.",
-  target_daily_limit: "You already have a claim on that target account today. One claim per target account per day.",
-  daily_limit: "Daily limit reached (5 claims per day). Quality over volume — try again tomorrow.",
-  pending_limit: "You have 10 signals waiting for review. Please wait for some to be reviewed.",
+  duplicate_target: "You already claimed this task for that post.",
+  target_daily_limit: "You already replied to that account today. Replies to non-OM posts must be on different accounts.",
+  daily_limit: "Daily limit reached (13 claims per UTC day). Try again tomorrow.",
+  pending_limit: "You have 30 claims waiting for review. Please wait for some to be reviewed.",
   player_unauthorized: "Player key not recognised.",
   signals_not_open: "Matrix Signals isn't open yet.",
   rate_limited: "Too many attempts. Try again later.",
@@ -164,7 +191,7 @@ export async function mountSignalsPanel(opts) {
       refLine = r && r.json && r.json.valid ? `<p class="note">Invited by <b>${esc(r.json.referrer)}</b>. Your inviter earns a share of the points from your approved signals.</p>` : "";
     }
     root.innerHTML = `<h3>Matrix Signals</h3>${banner}
-      <p class="note">Find an X conversation where Onchain Matrix genuinely belongs, add something useful, and mention <b>@Onchain_Matrix</b> only when it fits. A reviewer approves each signal; quality beats volume.</p>
+      <p class="note">Pick any of the 12 Season 1 tasks (all waves are open), do it on X, and submit the link. The Referee approves each claim; quality beats volume.</p>
       ${refLine}
       <form class="s" id="sgJoin" autocomplete="off"><input id="sgHandle" maxlength="16" placeholder="@your_handle" aria-label="Your X handle"><button class="btn" type="submit">Join</button></form>
       <p class="note">No X login. Reviewers check that every signal you submit was posted from this handle.</p>
@@ -206,20 +233,21 @@ export async function mountSignalsPanel(opts) {
     const me = r.json;
     const link = referralShareLink(SIGNALS.referralLinkBase, me.handle);
     const chip = (s) => s.status === "approved" ? `<span class="chip ok">Approved · +${s.credits} points</span>` : s.status === "rejected" ? `<span class="chip no">Not approved</span>` : `<span class="chip">In review</span>`;
-    const list = me.signals.length ? me.signals.slice(0, 10).map((s) => `<li>${chip(s)} <b>${esc(TYPE_LABEL[s.type] || s.type)}</b> · ${esc(TOPIC_LABEL[s.topic] || s.topic)}${s.signalUrl ? ` · <a href="${esc(s.signalUrl)}" target="_blank" rel="noopener nofollow">post</a>` : ""}${s.status === "rejected" && s.rejectReason ? `<div class="note">${esc(s.rejectReason)}</div>` : ""}</li>`).join("") : `<li class="note">No signals yet.</li>`;
+    const list = me.signals.length ? me.signals.slice(0, 10).map((s) => `<li>${chip(s)} <b>${esc(TYPE_LABEL[s.type] || s.type)}</b> · ${esc(TOPIC_LABEL[s.topic] || s.topic)}${s.signalUrl ? ` · <a href="${esc(s.signalUrl)}" target="_blank" rel="noopener nofollow">post</a>` : ""}${s.status === "rejected" && rejectText(s) ? `<div class="note" data-reject-code="${esc(s.rejectCode || "")}">${esc(rejectText(s))}</div>` : ""}</li>`).join("") : `<li class="note">No signals yet.</li>`;
     const sigHtml = showSignals ? `
       <div class="sgstats"><div><div class="big" style="font-size:26px">${me.credits.seasonSignal}</div><div class="unit">Season ${me.season} signal points</div></div>
         ${showReferral ? `<div><div class="big" style="font-size:26px">${me.credits.referralLifetime}</div><div class="unit">Referral points (lifetime)</div></div>` : ""}</div>
       <form id="sgForm" class="sgform" autocomplete="off">
-        <div><label for="sgType">Task</label><select id="sgType" required>${Object.entries(SUBMIT_TYPES).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</select></div>
-        <div><label for="sgTopic">Topic</label><select id="sgTopic" required>${SIGNALS.topics.map((k) => `<option value="${k}">${esc(TOPIC_LABEL[k] || k)}</option>`).join("")}</select></div>
-        <div class="full"><label for="sgUrl">Your post link</label><input id="sgUrl" type="url" inputmode="url" placeholder="https://x.com/${esc(me.handle.slice(1))}/status/…"></div>
-        <div class="full"><label for="sgTarget">Target post you replied to (leave empty for a thread)</label><input id="sgTarget" type="url" inputmode="url" placeholder="https://x.com/…"></div>
-        <div class="full"><label for="sgWhy">Why was Onchain Matrix relevant here?</label><textarea id="sgWhy" maxlength="280" rows="2" placeholder="One or two sentences"></textarea></div>
+        <div class="full"><label for="sgType">Task</label><select id="sgType" required>${taskOptionsHtml()}</select></div>
+        <div class="full task-hint" id="sgHint"></div>
+        <div><label for="sgTopic">Topic (optional)</label><select id="sgTopic">${SIGNALS.topics.map((k) => `<option value="${k}"${k === "other" ? " selected" : ""}>${esc(TOPIC_LABEL[k] || k)}</option>`).join("")}</select></div>
+        <div class="full" id="sgUrlRow"><label for="sgUrl" id="sgUrlLabel">Your post link</label><input id="sgUrl" type="url" inputmode="url" placeholder="https://x.com/${esc(me.handle.slice(1))}/status/…"></div>
+        <div class="full" id="sgTargetRow"><label for="sgTarget" id="sgTargetLabel">Onchain Matrix post link</label><input id="sgTarget" type="url" inputmode="url" placeholder="https://x.com/…"></div>
+        <div class="full"><label for="sgWhy">Note for the Referee (optional)</label><textarea id="sgWhy" maxlength="280" rows="2" placeholder="Anything that helps verify this claim"></textarea></div>
         <div class="full sgrow"><label class="inl"><input id="sgMention" type="checkbox"> I mentioned @Onchain_Matrix</label><button class="btn" type="submit">Submit for review</button></div>
         <div class="full note" id="sgMsg" aria-live="polite"></div>
       </form>
-      <p class="note">Up to ${SIGNALS.maxSubmissionsPerDay} claims per day, one claim per reply and one per target account per day. Points are added only after a reviewer approves your claim.</p>
+      <p class="note">Up to ${SIGNALS.maxSubmissionsPerDay} claims per UTC day. Once tasks count one time per season; daily tasks reset every UTC day. Points are added only after the Referee approves your claim.</p>
       <h3 style="margin-top:10px">Your signals</h3><ul class="sglist">${list}</ul>` : "";
     const refHtml = showReferral ? `
       <div class="refbox"><div><b>Your referral link</b></div>
@@ -236,13 +264,25 @@ export async function mountSignalsPanel(opts) {
     copy("#sgKeyCopy", "#sgKeyShow");
     root.querySelector("#sgOut").onclick = () => { store.del(PLAYER_KEY); player = null; renderJoin(); };
     const form = root.querySelector("#sgForm");
+    const syncTask = () => {
+      const spec = taskFormSpec(form.querySelector("#sgType").value);
+      if (!spec) return;
+      const usage = (me.taskUsage || {})[spec.type] || { season: 0, today: 0 };
+      form.querySelector("#sgHint").textContent = `${spec.points} points · ${spec.cap}${spec.stay ? " · must stay until season end" : ""}${spec.note ? " · " + spec.note : ""} · used today: ${usage.today}, this season: ${usage.season}`;
+      form.querySelector("#sgUrlRow").hidden = !spec.signal;
+      if (spec.signal) form.querySelector("#sgUrlLabel").textContent = spec.signal.label;
+      form.querySelector("#sgTargetRow").hidden = !spec.target;
+      if (spec.target) form.querySelector("#sgTargetLabel").textContent = spec.target.label;
+    };
+    if (form) { form.querySelector("#sgType").addEventListener("change", syncTask); syncTask(); }
     if (form) form.onsubmit = async (ev) => {
       ev.preventDefault();
       const msg = root.querySelector("#sgMsg");
       msg.textContent = "Submitting…";
       const body = {
         type: form.querySelector("#sgType").value, topic: form.querySelector("#sgTopic").value,
-        signalUrl: form.querySelector("#sgUrl").value.trim(), targetUrl: form.querySelector("#sgTarget").value.trim(),
+        signalUrl: form.querySelector("#sgUrlRow").hidden ? "" : form.querySelector("#sgUrl").value.trim(),
+        targetUrl: form.querySelector("#sgTargetRow").hidden ? "" : form.querySelector("#sgTarget").value.trim(),
         why: form.querySelector("#sgWhy").value.trim(), onmxMentioned: form.querySelector("#sgMention").checked,
       };
       const res = await call("/v1/signals", { method: "POST", body, playerKey: player.key });

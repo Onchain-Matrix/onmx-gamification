@@ -4,19 +4,23 @@
 
 import { REFERRAL_POLICY, REFERRAL_TIERS } from "./referral-tiers.js";
 import { POINTS_TASKS_POLICY, depositPoints } from "./points-tasks.js";
+import { SEASON1_TASKS, SEASON1_TASK_IDS, WAVES, OM_HANDLES } from "./season1-tasks.js";
+export { SEASON1_TASKS, SEASON1_TASK_IDS, SEASON1_TASK_BY_ID, SEASON1_POINTS, SEASON1_TASKS_VERSION, WAVES, OM_HANDLES, tasksForWave, capLabel, maxDailyClaims, oncePointsTotal, dailyPointsMax, maxTaskPoints, utcDatesTouched, REJECT_REASONS, REJECT_CODES, isRejectCode, rejectMessage, rejectLabel } from "./season1-tasks.js";
+export { FAQ_ENTRIES, searchFaq } from "./faq-data.js";
 export { POINTS_TASKS_POLICY, depositPoints, depositCapUsd, pointsToCredits, howToPlayTasks, howToPlayRules, pointsModelCopy } from "./points-tasks.js";
 export { REFERRAL_POLICY, REFERRAL_TIERS, capReferralGrant, referralL1Points, referralL2Points, referralTierHeadline, referralTierRangeLabel, referralHowToCopy, referralPanelCopy, referralRulesLines, formatPoints } from "./referral-tiers.js";
 
 /** Single editable season/campaign block. Bump number/start/end for Season 2+; never retie lifetimeStart. */
 export const SEASON = Object.freeze({
   number: 1,
-  // Owner-approved schedule: Wed Dec 2 12:00 PM ET → Wed Dec 23 12:00 PM ET (owner postponement Nov 30 2026; was Nov 30 → Dec 21).
+  // Owner-approved schedule (handoff t95u, Dec 2 2026): Fri Dec 4 12:00 PM ET → Fri Dec 25 12:00 PM ET
+  // (2026-12-04T17:00:00Z → 2026-12-25T17:00:00Z; was Wed Dec 2 → Wed Dec 23).
   // Explicit -05:00 (EST) so browsers in any TZ parse Eastern times correctly.
-  start: "2026-12-02T12:00:00-05:00",
-  end: "2026-12-23T12:00:00-05:00",
+  start: "2026-12-04T12:00:00-05:00",
+  end: "2026-12-25T12:00:00-05:00",
   timeZone: "America/New_York",
   // FIXED campaign launch — both season/lifetime credit bars count from here; do not change when bumping SEASON.number.
-  lifetimeStart: "2026-12-02T12:00:00-05:00",
+  lifetimeStart: "2026-12-04T12:00:00-05:00",
   // Season 1 prize (owner decision Nov 13 2026). Visible copy lives in PRIZE_COPY below.
   prizes: Object.freeze({
     // Owner decision (Nov 13 2026): $600 total, paid in BNB — $300 / $200 / $100 for places 1–3.
@@ -26,21 +30,19 @@ export const SEASON = Object.freeze({
     // PROPOSED (not final): separate USD growth = growthPct × cumulative raised USD. Not converted to BNB here.
     growthPctOfRaisedUsd: 0.01
   }),
-  // PLAYER TASKS — points-tasks-v1 (PROVISIONAL; owner-reviewed Nov 13 2026 list, every value in POINTS; owner approved Dec 1 2026).
-  // points = POINTS for ONE approved claim (flat; reviewer tiers no longer multiply). Values come from src/points-tasks.js.
-  // Engine compatibility: an approved claim becomes a task row { type: id, effort: 1 } ⇒ points.
+  // PLAYER TASKS — season1-tasks-v1 (owner approved handoff Dec 2 2026): 12 flat-point tasks in 3 waves, all open all season.
+  // points = POINTS for ONE approved claim (flat; reviewer tiers never multiply). Values come from src/season1-tasks.js.
+  // Engine compatibility: an approved claim becomes a task row { type: "signal_" + id, effort: 1 } ⇒ points.
   // Points are granted only by a reviewer approving the submission in the Worker — never self-awarded.
-  // The target engagement bonus (+25), notifications task (PENDING) and treasury deposit (5 × √USD, cap 250) are listed
-  // in How to Play via howToPlayTasks(); only reply + thread are submittable signal types.
-  tasks: Object.freeze([
-    Object.freeze({ id: "signal_reply", label: "Reply to a target", points: POINTS_TASKS_POLICY.claimPoints.reply,
-      desc: "Reply to a qualifying target account with something useful, in your own words. Mention @Onchain_Matrix only when it fits." }),
-    Object.freeze({ id: "signal_thread", label: "Qualifying thread", points: POINTS_TASKS_POLICY.claimPoints.thread,
-      desc: "An original thread about Onchain Matrix that passes review. Replies to it must come from distinct accounts." })
-  ]),
+  tasks: Object.freeze(SEASON1_TASKS.map(t => Object.freeze({
+    id: "signal_" + t.id, taskId: t.id, wave: t.wave, category: t.category, label: t.label, points: t.points,
+    cap: t.cap, perDay: t.perDay, distinctTargets: t.distinctTargets, stayUntilSeasonEnd: t.stayUntilSeasonEnd, desc: t.desc
+  }))),
+  waves: WAVES,
   // LEGACY v1 signal types (no longer submittable). Points per approved claim at the old "accepted" tier, kept so rows
   // submitted before a cutover still score (engine effort = old tier multiplier).
   legacySignalTasks: Object.freeze([
+    Object.freeze({ id: "signal_reply", label: "Reply to a target (points-tasks-v1)", points: POINTS_TASKS_POLICY.legacyV2Points.reply }),
     Object.freeze({ id: "signal_quote", label: "Quote post (legacy)", points: 4 }),
     Object.freeze({ id: "signal_connect", label: "Connect (legacy)", points: 6 }),
     Object.freeze({ id: "signal_discover", label: "Discover (legacy)", points: 6 }),
@@ -100,8 +102,9 @@ export const PUBLIC_UI = Object.freeze({
 });
 
 /**
- * MATRIX SIGNALS point table — points-tasks-v1 (PROVISIONAL). Mirrors worker/src/signals/policy.js (Worker is authoritative).
- * Points for one APPROVED claim = flat task points (reply 10, thread 50) + target engagement bonus (+25, replies only).
+ * MATRIX SIGNALS point table — season1-tasks-v1 (PROVISIONAL). Mirrors worker/src/signals/policy.js (Worker is authoritative).
+ * Points for one APPROVED claim = flat task points from src/season1-tasks.js. Legacy points-tasks-v1 replies keep 10 + the
+ * target engagement bonus (+25) so rows submitted before the cutover still score.
  * Reviewer tiers are quality labels only (× 1). Rejected / low-quality / spam = 0.
  */
 const LEGACY_SIGNALS_V1 = Object.freeze({
@@ -111,21 +114,24 @@ const LEGACY_SIGNALS_V1 = Object.freeze({
   bonusCapPerSignal: 25
 });
 export const SIGNALS = Object.freeze({
-  status: "provisional", // points-tasks-v1 — awaiting owner approval
-  policyVersion: "signals-policy-v2",
+  status: "provisional", // season1-tasks-v1 — owner-approved table, provisional until launch
+  policyVersion: "signals-policy-v3",
   tasksVersion: POINTS_TASKS_POLICY.version,
   apiBase: "https://onmx-gamification-claims.onmx.workers.dev",
   // Share links: <referralLinkBase><handle>. Worker route on workers.dev until onchainmatrix.com/referral/* is routed to it.
   referralLinkBase: "https://onmx-gamification-claims.onmx.workers.dev/referral/",
-  basePoints: POINTS_TASKS_POLICY.claimPoints,
-  types: Object.freeze(["reply", "thread"]),
+  basePoints: Object.freeze({ ...POINTS_TASKS_POLICY.legacyV2Points, ...POINTS_TASKS_POLICY.claimPoints }),
+  types: SEASON1_TASK_IDS,
+  legacyV2Types: Object.freeze(Object.keys(POINTS_TASKS_POLICY.legacyV2Points)),
+  omHandles: OM_HANDLES,
   tierMultiplier: Object.freeze({ accepted: 1, strong: 1, outstanding: 1 }),
   outcomeBonus: Object.freeze({ targetEngaged: POINTS_TASKS_POLICY.targetEngagementBonus }),
   bonusAppliesTo: POINTS_TASKS_POLICY.targetEngagementAppliesTo,
   bonusCapPerSignal: POINTS_TASKS_POLICY.targetEngagementBonus,
   legacy: LEGACY_SIGNALS_V1,
-  maxSubmissionsPerDay: 5,
-  maxPendingTotal: 10,
+  // 13 = 8 daily claim slots (6 tasks × 1 + reply_non_om × 2) + 5 once tasks, so a player can finish everything on day 1.
+  maxSubmissionsPerDay: 13,
+  maxPendingTotal: 30,
   maxClaimsPerTargetAccountPerDay: POINTS_TASKS_POLICY.claimLimits.perTargetAccountPerDay,
   topics: Object.freeze(["rwa", "bnb", "treasury", "defi", "stablecoin", "credit", "macro", "tokenomics", "data", "other"])
 });

@@ -1,7 +1,7 @@
 // Deterministic tests for the shared engine (src/engine.js). Writes tests/results.json.
 import { writeFileSync, readFileSync } from "node:fs";
 import * as E from "../src/engine.js";
-import { CONFIG, SEASON, SEASON_HISTORY, PUBLIC_UI, PRIZE_COPY, toInstantMs, inHalfOpenWindow, seasonStatus, completedSeasons, cumulativeChampionship, treasuryBuyPoints, proposedPrizeGrowthUsd, freezeTreasuryBuyClaim, queueTreasuryBuyForNextSeason, seasonBuyPointsTotal, SIGNALS, HOW_TO_PLAY, REFERRAL_TIERS, referralL1Points, referralL2Points, referralTierHeadline, referralHowToCopy, referralPanelCopy, referralRulesLines, signalCredits, signalToTask, POINTS_TASKS_POLICY, howToPlayTasks, howToPlayRules, pointsModelCopy, pointsToCredits, depositPoints, depositCapUsd } from "../src/config.js";
+import { CONFIG, SEASON, SEASON_HISTORY, PUBLIC_UI, PRIZE_COPY, toInstantMs, inHalfOpenWindow, seasonStatus, completedSeasons, cumulativeChampionship, treasuryBuyPoints, proposedPrizeGrowthUsd, freezeTreasuryBuyClaim, queueTreasuryBuyForNextSeason, seasonBuyPointsTotal, SIGNALS, HOW_TO_PLAY, REFERRAL_TIERS, referralL1Points, referralL2Points, referralTierHeadline, referralHowToCopy, referralPanelCopy, referralRulesLines, signalCredits, signalToTask, POINTS_TASKS_POLICY, howToPlayTasks, howToPlayRules, pointsModelCopy, pointsToCredits, depositPoints, depositCapUsd, SEASON1_TASKS, SEASON1_TASK_IDS, SEASON1_TASK_BY_ID, WAVES, oncePointsTotal, dailyPointsMax, maxDailyClaims, maxTaskPoints, utcDatesTouched, capLabel, tasksForWave, FAQ_ENTRIES, searchFaq, REJECT_REASONS, REJECT_CODES, rejectMessage, isRejectCode } from "../src/config.js";
 import * as Ref from "../src/referral.js";
 import { transform } from "../tools/export-roster.mjs";
 import { makeAccounts, makeTasks } from "../sim/synth.js";
@@ -112,7 +112,7 @@ t("season vs lifetime: prelaunch fixture => both 0; no NaN; lifetimeStart exclud
   }
   eq(seaPos, 0, "no sample tasks inside Season 1 window");
   eq(lifePos, 0, "sample tasks are all prelaunch — lifetime from Nov 18 also 0");
-  ok(SEASON.lifetimeStart === "2026-12-02T12:00:00-05:00");
+  ok(SEASON.lifetimeStart === "2026-12-04T12:00:00-05:00");
   ok(html.includes("LIFETIME_START"));
 });
 t("season/lifetime boundaries: prelaunch excluded from both; launch included; season end excluded from season but in lifetime; lifetimeStart fixed if season moves", () => {
@@ -131,7 +131,7 @@ t("season/lifetime boundaries: prelaunch excluded from both; launch included; se
   ok(!life.get("@u") || !tk.some(() => false));
   ok(!(E.baseEnergy(tk, { from: lifetimeStart, to: "2026-11-09" }).get("@u"))); // empty if asOf==start
   // future season bump moves season start; lifetimeStart stays fixed in HTML config
-  ok(SEASON.lifetimeStart === "2026-12-02T12:00:00-05:00");
+  ok(SEASON.lifetimeStart === "2026-12-04T12:00:00-05:00");
   const bumpedSeasonStart = "2026-12-07";
   const sea2 = E.baseEnergy(tk, { from: bumpedSeasonStart, to: "2026-12-21" });
   eq(sea2.get("@u"), undefined, "Dec 1 task is before a bumped Season 2 start");
@@ -142,35 +142,38 @@ t("season/lifetime boundaries: prelaunch excluded from both; launch included; se
   ok(lifeLater.get("@u") > life.get("@u"));
 });
 
-t("SEASON config: prize $600 paid in BNB, 300/200/100; Dec 2 12:00 PM ET–Dec 23 12:00 PM ET; tasks drive TASK_WEIGHTS; offsets -05:00", () => {
+t("SEASON config: prize $600 paid in BNB, 300/200/100; Fri Dec 4 12:00 PM ET–Fri Dec 25 12:00 PM ET; tasks drive TASK_WEIGHTS; offsets -05:00", () => {
   eq(SEASON.prizes.usdTotal, 600); eq(SEASON.prizes.usdSplit, [300,200,100]); eq(SEASON.prizes.payoutAsset, "BNB");
   eq(SEASON.prizes.usdSplit.reduce((a, b) => a + b, 0), SEASON.prizes.usdTotal);
   ok(!("bnbTotal" in SEASON.prizes) && !("usdIllustrativeBand" in SEASON.prizes), "no 1 BNB figure / $600–$700 band in config");
-  eq(SEASON.start, "2026-12-02T12:00:00-05:00"); eq(SEASON.end, "2026-12-23T12:00:00-05:00"); eq(SEASON.lifetimeStart, SEASON.start);
+  eq(SEASON.start, "2026-12-04T12:00:00-05:00"); eq(SEASON.end, "2026-12-25T12:00:00-05:00"); eq(SEASON.lifetimeStart, SEASON.start);
   eq((toInstantMs(SEASON.end) - toInstantMs(SEASON.start)) / 864e5, 21, "three weeks");
   ok(SEASON.start.endsWith("-05:00") && SEASON.end.endsWith("-05:00") && SEASON.lifetimeStart.endsWith("-05:00"));
   for (const t of SEASON.tasks) eq(CONFIG.TASK_WEIGHTS[t.id], t.points);
   eq(CONFIG.TASK_WEIGHTS.receipt_check, 10); eq(CONFIG.TASK_WEIGHTS.architect_ship, 60);
 });
 t("toInstantMs / inHalfOpenWindow: date-only=noon-05; exact noon start; 11:59:59; end exclusive", () => {
-  const noon = toInstantMs("2026-12-02T12:00:00-05:00");
-  eq(toInstantMs("2026-12-02"), noon);
-  ok(inHalfOpenWindow("2026-12-02T12:00:00-05:00", SEASON.start, SEASON.end));
-  ok(inHalfOpenWindow("2026-12-02T11:59:59-05:00", "2026-12-02T11:59:59-05:00", SEASON.end));
-  ok(!inHalfOpenWindow("2026-12-02T11:59:59-05:00", SEASON.start, SEASON.end), "1 s before launch excluded from season");
-  ok(inHalfOpenWindow("2026-12-02T12:00:00-05:00", SEASON.start, SEASON.end), "noon on launch day is the start, included");
-  ok(inHalfOpenWindow("2026-12-02", SEASON.start, SEASON.end), "date-only launch day = noon = start, included");
+  const noon = toInstantMs("2026-12-04T12:00:00-05:00");
+  eq(toInstantMs("2026-12-04"), noon);
+  ok(inHalfOpenWindow("2026-12-04T12:00:00-05:00", SEASON.start, SEASON.end));
+  ok(inHalfOpenWindow("2026-12-04T11:59:59-05:00", "2026-12-04T11:59:59-05:00", SEASON.end));
+  ok(!inHalfOpenWindow("2026-12-04T11:59:59-05:00", SEASON.start, SEASON.end), "1 s before launch excluded from season");
+  ok(inHalfOpenWindow("2026-12-04T12:00:00-05:00", SEASON.start, SEASON.end), "noon on launch day is the start, included");
+  ok(inHalfOpenWindow("2026-12-04", SEASON.start, SEASON.end), "date-only launch day = noon = start, included");
   ok(!inHalfOpenWindow("2026-11-30T12:00:00-05:00", SEASON.start, SEASON.end), "old Nov 30 start excluded");
-  ok(!inHalfOpenWindow("2026-12-23T12:00:00-05:00", SEASON.start, SEASON.end), "end exclusive");
-  ok(inHalfOpenWindow("2026-12-23T11:59:59-05:00", SEASON.start, SEASON.end));
+  ok(!inHalfOpenWindow("2026-12-25T12:00:00-05:00", SEASON.start, SEASON.end), "end exclusive");
+  ok(inHalfOpenWindow("2026-12-25T11:59:59-05:00", SEASON.start, SEASON.end));
   ok(inHalfOpenWindow("2026-12-21T12:00:00-05:00", SEASON.start, SEASON.end), "old Dec 21 end is mid-season now");
+  ok(inHalfOpenWindow("2026-12-23T12:00:00-05:00", SEASON.start, SEASON.end), "old Dec 23 end is mid-season now");
+  ok(!inHalfOpenWindow("2026-12-02T12:00:00-05:00", SEASON.start, SEASON.end), "old Dec 2 start is before the season now");
+  eq(toInstantMs(SEASON.start), Date.parse("2026-12-04T17:00:00Z")); eq(toInstantMs(SEASON.end), Date.parse("2026-12-25T17:00:00Z"));
   // engine uses same helper
   const a = [{ account: "@u", handle: "u", seedUsd: 0 }];
   const tk = [
-    { account: "@u", type: "receipt_check", effort: 1, date: "2026-12-02T11:59:59-05:00" },
-    { account: "@u", type: "receipt_check", effort: 1, date: "2026-12-02T12:00:00-05:00" },
-    { account: "@u", type: "receipt_check", effort: 1, date: "2026-12-23T11:59:59-05:00" },
-    { account: "@u", type: "receipt_check", effort: 1, date: "2026-12-23T12:00:00-05:00" }
+    { account: "@u", type: "receipt_check", effort: 1, date: "2026-12-04T11:59:59-05:00" },
+    { account: "@u", type: "receipt_check", effort: 1, date: "2026-12-04T12:00:00-05:00" },
+    { account: "@u", type: "receipt_check", effort: 1, date: "2026-12-25T11:59:59-05:00" },
+    { account: "@u", type: "receipt_check", effort: 1, date: "2026-12-25T12:00:00-05:00" }
   ];
   const sea = E.baseEnergy(tk, { from: SEASON.start, to: SEASON.end });
   eq(sea.get("@u"), 20); // two tasks × 10
@@ -206,7 +209,7 @@ t("LEGACY referral prototype: canon/link, reject self/dup/unknown/roster; 10/5; 
   const pre = Ref.registerReferral({ referrerRaw: "@sample_syn_0103", newRaw: "fresh_user1", rosterAccounts: ["@sample_syn_0103"], cfg, now: "2026-11-08T12:00:00-05:00", storeApi: store });
   eq(pre.ok, true); eq(pre.status, "pending"); eq(pre.referrerCredits, 10); eq(pre.welcomeCredits, 5);
   eq(Ref.lifetimeReferralRaw("@sample_syn_0103", store, 100), 0);
-  eq(Ref.activatePending({ cfg, now: "2026-12-02T12:00:00-05:00", storeApi: store }).activated, 1);
+  eq(Ref.activatePending({ cfg, now: "2026-12-04T12:00:00-05:00", storeApi: store }).activated, 1);
   eq(Ref.statsFor("@sample_syn_0103", store).bonusCredits, 10);
   eq(Ref.lifetimeReferralRaw("@sample_syn_0103", store, 100), 1000);
   eq(Ref.lifetimeReferralRaw("@fresh_user1", store, 100), 500);
@@ -218,15 +221,16 @@ t("LEGACY referral prototype: canon/link, reject self/dup/unknown/roster; 10/5; 
 
 t("season status boundaries + completed list only configured", () => {
   const s1 = SEASON_HISTORY[0];
-  eq(seasonStatus(s1, toInstantMs("2026-12-02T11:59:59-05:00")), "upcoming");
-  eq(seasonStatus(s1, toInstantMs("2026-12-02T12:00:00-05:00")), "active");
-  eq(seasonStatus(s1, toInstantMs("2026-12-23T11:59:59-05:00")), "active");
-  eq(seasonStatus(s1, toInstantMs("2026-12-23T12:00:00-05:00")), "completed");
+  eq(seasonStatus(s1, toInstantMs("2026-12-04T11:59:59-05:00")), "upcoming");
+  eq(seasonStatus(s1, toInstantMs("2026-12-04T12:00:00-05:00")), "active");
+  eq(seasonStatus(s1, toInstantMs("2026-12-25T11:59:59-05:00")), "active");
+  eq(seasonStatus(s1, toInstantMs("2026-12-25T12:00:00-05:00")), "completed");
   eq(completedSeasons(SEASON_HISTORY, toInstantMs("2026-11-05T12:00:00-05:00")).length, 0);
   eq(completedSeasons(SEASON_HISTORY, toInstantMs("2026-12-09T12:00:00-05:00")).length, 0, "Dec 9 is mid-season now");
   eq(completedSeasons(SEASON_HISTORY, toInstantMs("2026-12-16T18:00:00-05:00")).length, 0, "Dec 16 6 PM is mid-season now");
   eq(completedSeasons(SEASON_HISTORY, toInstantMs("2026-12-21T12:00:00-05:00")).length, 0, "Dec 21 noon is mid-season now");
-  eq(completedSeasons(SEASON_HISTORY, toInstantMs("2026-12-23T12:00:00-05:00")).map(s => s.number), [1]);
+  eq(completedSeasons(SEASON_HISTORY, toInstantMs("2026-12-23T12:00:00-05:00")).length, 0, "Dec 23 noon is mid-season now");
+  eq(completedSeasons(SEASON_HISTORY, toInstantMs("2026-12-25T12:00:00-05:00")).map(s => s.number), [1]);
   ok(SEASON_HISTORY.every(s => s.number === 1), "no invented future seasons in config");
 });
 t("cumulative championship: S1=20 skip S2 => 20; S3 adds; empty fixtures ignored; referral excluded", () => {
@@ -315,8 +319,8 @@ t("referral pending welcome on stats; launch activate 10/5 idempotent", () => {
   eq(pre.status, "pending");
   eq(Ref.statsFor("@onmx_test_1105b", store).asReferred.welcomeCredits, 5);
   eq(Ref.lifetimeReferralRaw("@onmx_test_1105b", store, 100), 0);
-  eq(Ref.activatePending({ cfg: LEGACY_REF_SEASON, now: "2026-12-02T12:00:00-05:00", storeApi: store }).activated, 1);
-  eq(Ref.activatePending({ cfg: LEGACY_REF_SEASON, now: "2026-12-03T12:00:00-05:00", storeApi: store }).activated, 0);
+  eq(Ref.activatePending({ cfg: LEGACY_REF_SEASON, now: "2026-12-04T12:00:00-05:00", storeApi: store }).activated, 1);
+  eq(Ref.activatePending({ cfg: LEGACY_REF_SEASON, now: "2026-12-05T12:00:00-05:00", storeApi: store }).activated, 0);
   eq(Ref.lifetimeReferralRaw("@sample_syn_0103", store, 100), 1000);
   eq(Ref.lifetimeReferralRaw("@onmx_test_1105b", store, 100), 500);
 });
@@ -326,48 +330,56 @@ t("referral pending welcome on stats; launch activate 10/5 idempotent", () => {
 const BANNED_RE = new RegExp(["\\b" + "F" + "1" + "\\b", "F" + "1-style", "F" + "1_POINTS", "Formula" + " 1"].join("|"), "i");
 const HOW_SRC = (() => { const h = readFileSync(new URL("../index.html", import.meta.url), "utf8"); return h.slice(h.indexOf("function renderHow"), h.indexOf("if (UI.signals)")); })();
 const tileById = Object.fromEntries(howToPlayTasks().map(x => [x.id, x]));
-t("points-tasks-v1: submittable tasks are reply (10 points) + qualifying thread (50 points); legacy kept separately", () => {
-  eq(POINTS_TASKS_POLICY.version, "points-tasks-v1");
-  eq(SEASON.tasks.map(x => x.id), ["signal_reply", "signal_thread"]);
-  eq(SEASON.tasks.map(x => x.points), [10, 50]);
-  eq(CONFIG.TASK_WEIGHTS.signal_reply, 10); eq(CONFIG.TASK_WEIGHTS.signal_thread, 50);
-  for (const x of SEASON.tasks) ok(x.desc && x.desc.length > 40 && x.desc.length < 240, "desc " + x.id);
+t("season1-tasks-v1: 12 flat-point tasks in 3 waves (all open); legacy reply + v1 types kept separately", () => {
+  eq(POINTS_TASKS_POLICY.version, "season1-tasks-v1");
+  eq(SEASON.tasks.map(x => x.taskId), ["pin_post", "bio_tag", "meme", "follow_om", "orig_post", "thread", "quote_om", "reply_om", "reply_non_om", "like_om", "repost_om", "translate_post"]);
+  eq(SEASON.tasks.map(x => x.points), [25, 20, 30, 3, 15, 20, 10, 10, 10, 3, 8, 15]);
+  eq(SEASON.tasks.map(x => x.wave), [1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3]);
+  eq(SEASON.tasks.map(x => x.category), ["Extension", "Extension", "Extension", "Foundation", "Original creation", "Original creation", "Brand engagement", "Brand engagement", "Amplification", "Brand engagement", "Brand engagement", "Extension"]);
+  eq(SEASON.tasks.map(x => x.cap), ["once", "once", "once", "once", "daily", "once", "daily", "daily", "daily", "daily", "daily", "daily"]);
+  eq(SEASON.tasks.map(x => x.perDay), [null, null, null, null, 1, null, 1, 1, 2, 1, 1, 1]);
+  eq(SEASON.tasks.filter(x => x.stayUntilSeasonEnd).map(x => x.taskId), ["pin_post", "bio_tag"]);
+  eq(SEASON.tasks.filter(x => x.distinctTargets).map(x => x.taskId), ["reply_non_om"]);
+  ok(SEASON1_TASKS.every(x => x.trackedByReferee === true), "every task tracked by the Referee");
+  for (const x of SEASON.tasks) { eq(CONFIG.TASK_WEIGHTS[x.id], x.points); ok(x.desc && x.desc.length > 10 && x.desc.length < 240, "desc " + x.id); }
+  eq(CONFIG.TASK_WEIGHTS.signal_reply, 10, "legacy points-tasks-v1 reply still scores");
   eq(SEASON.legacyTasks.map(x => x.id), ["receipt_check", "verifier_checklist", "architect_ship", "circle_onboard", "video_watch"]);
-  eq(SEASON.legacySignalTasks.map(x => x.id), ["signal_quote", "signal_connect", "signal_discover", "signal_standalone"]);
-  ok(!/\bfollow (us|@|for)|retweet|repost for|like for/i.test(SEASON.tasks.map(x => x.desc).join(" ")), "no follow/retweet-for-points tasks");
-  eq(SIGNALS.status, "provisional"); eq(SIGNALS.types, ["reply", "thread"]);
+  eq(SEASON.legacySignalTasks.map(x => x.id), ["signal_reply", "signal_quote", "signal_connect", "signal_discover", "signal_standalone"]);
+  eq(SIGNALS.status, "provisional"); eq(SIGNALS.types, SEASON1_TASK_IDS); eq(SIGNALS.policyVersion, "signals-policy-v3");
+  eq(WAVES.map(w => w.label), ["Wave 1", "Wave 2", "Wave 3"]);
+  ok(!WAVES.some(w => "unlockAt" in w || "locked" in w), "waves never lock");
 });
-t("task value: reply to a target = 10 points", () => { eq(POINTS_TASKS_POLICY.claimPoints.reply, 10); eq(tileById.reply.reward, "10 points"); eq(tileById.reply.status, "active"); });
-t("task value: target engagement bonus = +25 points, replies only", () => {
-  eq(POINTS_TASKS_POLICY.targetEngagementBonus, 25); eq(tileById.target_engagement.reward, "+25 points");
-  ok(/target account itself replies to or quotes your reply/.test(tileById.target_engagement.desc));
-  eq(signalCredits("reply", "accepted", { targetEngaged: true }), 35);
-  eq(signalCredits("thread", "accepted", { targetEngaged: true }), 50, "no bonus on threads");
-  eq(signalCredits("reply", "accepted", { kolReplied: true }), 10, "legacy flag does not pay on a v2 reply");
+t("Season 1 caps + ceiling helpers: 98 once + 81/day; 8 daily slots; 21 days vs 22 UTC dates", () => {
+  eq(oncePointsTotal(), 98); eq(dailyPointsMax(), 81); eq(maxDailyClaims(), 8);
+  eq(maxTaskPoints(21), 1799); eq(maxTaskPoints(22), 1880); eq(maxTaskPoints(0), 98);
+  eq(utcDatesTouched(toInstantMs(SEASON.start), toInstantMs(SEASON.end)), 22, "Dec 4 17:00Z → Dec 25 17:00Z touches Dec 4…Dec 25 UTC");
+  eq(utcDatesTouched(Date.parse("2026-12-04T00:00:00Z"), Date.parse("2026-12-25T00:00:00Z")), 21);
+  eq(SIGNALS.maxSubmissionsPerDay, 13, "13 = 8 daily slots + 5 once tasks");
+  eq(capLabel(SEASON1_TASK_BY_ID.reply_non_om), "2/day (different accounts)"); eq(capLabel(SEASON1_TASK_BY_ID.pin_post), "Once"); eq(capLabel(SEASON1_TASK_BY_ID.like_om), "1/day");
+  eq(tasksForWave(1).length, 4); eq(tasksForWave(2).length, 4); eq(tasksForWave(3).length, 4);
 });
-t("task value: qualifying thread = 50 points", () => { eq(POINTS_TASKS_POLICY.claimPoints.thread, 50); eq(tileById.thread.reward, "50 points"); ok(/distinct accounts/.test(tileById.thread.desc)); });
-t("task value: notifications = 5 points, PENDING (not claimable, not a signal type)", () => {
-  eq(tileById.notifications.reward, "5 points"); eq(tileById.notifications.status, "pending");
+t("How to Play tiles: the 12 Season 1 tasks with cap + stay-until-season-end sub-labels, all active", () => {
+  eq(howToPlayTasks().length, 12);
+  ok(howToPlayTasks().every(x => x.status === "active"));
+  eq(tileById.pin_post.reward, "25 points"); eq(tileById.pin_post.sub, "Once · stay until season end");
+  eq(tileById.bio_tag.sub, "Once · stay until season end"); eq(tileById.meme.reward, "30 points");
+  eq(tileById.reply_non_om.sub, "2/day (different accounts)"); eq(tileById.like_om.reward, "3 points"); eq(tileById.translate_post.reward, "15 points");
+  ok(!("notifications" in tileById) && !("treasury_deposit" in tileById) && !("target_engagement" in tileById), "only the locked 12 tasks are shown");
   ok(!SIGNALS.types.includes("notifications")); ok(!("notifications" in CONFIG.TASK_WEIGHTS));
 });
-t("task value: treasury deposit = 5 × √(USD deposited) points, capped at 250 per season", () => {
-  eq(tileById.treasury_deposit.reward, "5 × √(USD deposited) points"); eq(tileById.treasury_deposit.sub, "Capped at 250 points per season");
-  ok(/\$2,500/.test(tileById.treasury_deposit.desc));
+t("legacy deposit formula kept (proposed, not in the Season 1 table): 5 × √USD capped at 250", () => {
+  eq(POINTS_TASKS_POLICY.deposit, { coefficient: 5, capPointsPerSeason: 250, formulaVersion: "sqrt-v1" });
+  eq(depositCapUsd(), 2500);
 });
-t("PENDING items: notifications tile + outside-follower impressions rule carry the Pending owner decision tag", () => {
-  eq(HOW_TO_PLAY.pendingTag, "Pending owner decision");
-  eq(howToPlayTasks().filter(x => x.status === "pending").map(x => x.id), ["notifications"]);
-  ok(/impressionsPending\)\} \$\{pendingTag\}/.test(HOW_SRC), "impressions rule rendered with pending tag");
-  ok(/t\.status === "pending" \? " " \+ pendingTag/.test(HOW_SRC), "pending tiles rendered with pending tag");
-  ok(/outside your follower base: rule pending owner decision/.test(howToPlayRules().impressionsPending));
-});
-t("rules: handle tied to profile, target floors, distinct thread replies, claim limits, Referee fake-account checks", () => {
+t("rules: handle tied to profile, non-OM target floors, waves open, per-task claim limits, Referee fake-account checks", () => {
   const R = howToPlayRules();
   ok(/X handle is tied to your game profile/.test(R.registration) && /before payout/.test(R.registration));
-  ok(/10,000\+ followers/.test(R.targets) && /at least 3 months old/.test(R.targets) && /crypto, web3, or ONMX/.test(R.targets));
+  ok(/10,000\+ followers/.test(R.targets) && /at least 3 months old/.test(R.targets) && /crypto, web3, or ONMX/.test(R.targets) && /non-OM/.test(R.targets));
   ok(/distinct accounts/.test(R.threadDistinct));
-  eq(R.claimLimits, ["One claim per reply.", "One claim per target account per day.", "No near-duplicate replies. Reworded copies are rejected."]);
-  ok(/fake-account checks/.test(R.referee));
+  ok(/All three waves are open for the whole season/.test(R.wavesOpen));
+  eq(R.claimLimits, ["Once tasks count one time per season. Daily tasks reset every UTC day.", "Replies to non-OM posts: two a day, each on a different account.", "Pinned posts and the $ONMX bio tag must stay until the season ends.", "No near-duplicate posts or replies. Reworded copies are rejected."]);
+  ok(/fake-account checks/.test(R.referee) && /with a reason/.test(R.referee));
+  ok(/R\.wavesOpen/.test(HOW_SRC) && /R\.claimLimits/.test(HOW_SRC));
 });
 t("no Credits in task reward labels; Credits only in the season-end conversion + championship copy", () => {
   for (const x of howToPlayTasks()) { ok(!/credit/i.test(x.reward + " " + (x.sub || "") + " " + x.label + " " + x.desc), "tile " + x.id); ok(/points/.test(x.reward), "points unit " + x.id); }
@@ -409,21 +421,25 @@ t("How to Play wiring: tiles from howToPlayTasks(); referral tile uses REFERRAL_
   eq(referralTierHeadline(), "5% + 2.5%");
   eq(referralHowToCopy(), "Share your referral link. You earn 5% of the points your invited friends earn from approved signals, and 2.5% of the points earned by players they invite. Referral points are capped at 250,000 per account per season and count toward your lifetime total only, never toward the Season 1 prize ranking.");
 });
-t("signalCredits: flat task points (tiers × 1) + capped bonus; legacy v1 rows keep v1 table; unknown = 0", () => {
+t("signalCredits: flat task points (tiers × 1); legacy reply keeps +25 bonus; legacy v1 rows keep v1 table; unknown = 0", () => {
   eq(["accepted", "strong", "outstanding"].map(k => signalCredits("reply", k)), [10, 10, 10]);
-  eq(["accepted", "strong", "outstanding"].map(k => signalCredits("thread", k)), [50, 50, 50]);
+  eq(["accepted", "strong", "outstanding"].map(k => signalCredits("thread", k)), [20, 20, 20]);
+  for (const x of SEASON1_TASKS) eq(signalCredits(x.id, "strong", { targetEngaged: true }), x.points, "flat " + x.id);
+  eq(signalCredits("reply", "accepted", { targetEngaged: true }), 35, "legacy reply bonus");
+  eq(signalCredits("reply", "accepted", { kolReplied: true }), 10, "legacy flag does not pay on a v2 reply");
   eq(signalCredits("quote", "accepted"), 4); eq(signalCredits("connect", "outstanding"), 24); eq(signalCredits("standalone", "accepted"), 2);
   eq(signalCredits("discover", "accepted", { kolReplied: true, kolFollowed: true, directInterest: true, introduction: true }), 6 + 25);
   eq(signalCredits("reply", "spam"), 0); eq(signalCredits("follow", "accepted"), 0); eq(signalCredits("notifications", "accepted"), 0);
 });
-t("signalToTask feeds the engine in points: approved strong reply = 10 points; thread = 50; pending/rejected ignored", () => {
+t("signalToTask feeds the engine in points: legacy reply 10 + thread 20 + meme 30; pending/rejected ignored", () => {
   const rows = [
-    signalToTask({ account: "@a", type: "reply", tier: "strong", date: "2026-12-03T10:00:00-05:00", status: "approved" }),
-    signalToTask({ account: "@a", type: "thread", tier: "accepted", date: "2026-12-03T10:30:00-05:00", status: "approved" }),
-    signalToTask({ account: "@a", type: "quote", tier: "accepted", date: "2026-12-03T11:00:00-05:00", status: "pending" }),
-    signalToTask({ account: "@b", type: "standalone", tier: "accepted", date: "2026-12-03T11:00:00-05:00", status: "rejected" })
+    signalToTask({ account: "@a", type: "reply", tier: "strong", date: "2026-12-05T10:00:00-05:00", status: "approved" }),
+    signalToTask({ account: "@a", type: "thread", tier: "accepted", date: "2026-12-05T10:30:00-05:00", status: "approved" }),
+    signalToTask({ account: "@a", type: "meme", tier: "outstanding", date: "2026-12-05T10:40:00-05:00", status: "approved" }),
+    signalToTask({ account: "@a", type: "quote", tier: "accepted", date: "2026-12-05T11:00:00-05:00", status: "pending" }),
+    signalToTask({ account: "@b", type: "standalone", tier: "accepted", date: "2026-12-05T11:00:00-05:00", status: "rejected" })
   ].filter(Boolean);
-  eq(rows.length, 2);
+  eq(rows.length, 3);
   const b = E.baseEnergy(rows, { from: SEASON.start, to: SEASON.end });
   eq(b.get("@a"), 60);
 });
@@ -452,15 +468,15 @@ t("Worker signal policy mirrors src/config.js SIGNALS (shared points-tasks modul
   const w = readFileSync(new URL("../worker/src/signals/policy.js", import.meta.url), "utf8");
   const c = readFileSync(new URL("../worker/src/claims/policy.js", import.meta.url), "utf8");
   const ui = readFileSync(new URL("../src/signals-ui.js", import.meta.url), "utf8");
-  ok(w.includes("src/points-tasks.js") && w.includes("basePoints: POINTS_TASKS_POLICY.claimPoints"), "Worker reads shared task points");
+  ok(w.includes("src/points-tasks.js") && w.includes("src/season1-tasks.js") && w.includes("basePoints: Object.freeze({ ...POINTS_TASKS_POLICY.legacyV2Points, ...POINTS_TASKS_POLICY.claimPoints })"), "Worker reads shared task points");
   ok(w.includes("tierMultiplier: Object.freeze({ accepted: 1, strong: 1, outstanding: 1 })"), "tiers flat");
   ok(w.includes("outcomeBonus: Object.freeze({ targetEngaged: POINTS_TASKS_POLICY.targetEngagementBonus })"), "bonus");
-  ok(w.includes('types: Object.freeze(["reply", "thread"])'), "types");
-  ok(w.includes("maxSubmissionsPerDay: 5") && w.includes("maxPendingTotal: 10"), "submission limits");
-  ok(w.includes('version: "signals-policy-v2"') && w.includes("REFERRAL_POLICY = SHARED_REFERRAL_POLICY") && w.includes("src/referral-tiers.js"), "shared referral policy");
+  ok(w.includes("types: SEASON1_TASK_IDS"), "types");
+  ok(w.includes("maxSubmissionsPerDay: 13") && w.includes("maxPendingTotal: 30"), "submission limits");
+  ok(w.includes('version: "signals-policy-v3"') && w.includes("REFERRAL_POLICY = SHARED_REFERRAL_POLICY") && w.includes("src/referral-tiers.js"), "shared referral policy");
   ok(c.includes("src/points-tasks.js") && c.includes("depositPoints"), "Worker deposit formula shared");
-  eq(SIGNALS.policyVersion, "signals-policy-v2");
-  eq(SIGNALS.maxSubmissionsPerDay, 5); eq(SIGNALS.maxPendingTotal, 10); eq(SIGNALS.maxClaimsPerTargetAccountPerDay, 1);
+  eq(SIGNALS.policyVersion, "signals-policy-v3");
+  eq(SIGNALS.maxSubmissionsPerDay, 13); eq(SIGNALS.maxPendingTotal, 30); eq(SIGNALS.maxClaimsPerTargetAccountPerDay, 1);
   ok(ui.includes("Referral points (lifetime)") && ui.includes("Referral points this season") && ui.includes("referralPanelCopy"), "referral panel uses points");
   ok(!ui.includes("Referral Credits") && !/signal Credits|Credits are added|inviter earns Credits/.test(ui), "player copy says points, not Credits");
   ok(ui.includes("referralShareLink(SIGNALS.referralLinkBase, me.handle)"), "copy-my-link uses /referral/<handle>");
@@ -479,13 +495,16 @@ t("S9 wiring: season board/search use /v1/leaderboard only when signals flag or 
   ok(!/headStart|HEADSTART/.test(ui), "head-start rules stay back-end only");
 });
 
-t("season dates: Dec 2 12:00 PM ET → Dec 23 12:00 PM ET; no leftover Nov 30 / Dec 21 / Monday in page copy", () => {
+t("season dates: Fri Dec 4 12:00 PM ET → Fri Dec 25 12:00 PM ET; no leftover Dec 2 / Dec 23 / Nov 30 / Dec 21 / Monday in page copy", () => {
   const h = readFileSync(new URL("../index.html", import.meta.url), "utf8");
   const ui = readFileSync(new URL("../src/signals-ui.js", import.meta.url), "utf8");
   ok(!/Nov(ember)? 18|Dec(ember)? 9\b|2026-11-18|2026-12-09/.test(h + ui), "no older leftover dates in page/UI");
   ok(!/Nov(ember)? 25|Dec(ember)? 16\b|2026-11-25|2026-12-16|6:00 PM/.test(h + ui), "no Nov 25 / Dec 16 / 6:00 PM leftover in page/UI");
   ok(!/Nov(ember)? 30|Dec(ember)? 21\b|2026-11-30|2026-12-21|Monday/.test(h + ui), "no Nov 30 / Dec 21 / Monday leftover in page/UI");
   ok(/const seasonEndShort = fmtShort\(SEASON\.end\)/.test(h), "end shown with its 12:00 PM ET time");
+  ok(!/Dec(ember)? 2\b|Dec(ember)? 23\b|2026-12-02|2026-12-23|Wednesday/.test(h + ui), "no Dec 2 / Dec 23 / Wednesday leftover in page/UI");
+  const faq = FAQ_ENTRIES.find(x => x.id === "dates").answer;
+  ok(/Friday, Dec 4 at 12:00 PM ET/.test(faq) && /Friday, Dec 25 at 12:00 PM ET/.test(faq), "FAQ dates");
 });
 t("review.html: points wording; Referee score display-only with preselected tier; auto-approve stays off", () => {
   const r = readFileSync(new URL("../review.html", import.meta.url), "utf8");
@@ -511,6 +530,46 @@ t("page referral link handoff: /referral/<handle> share link; rt token kept 30 d
   eq(ls.getItem("onmx_ref_link_v1"), null, "expired token deleted");
   eq(SG.captureRefLink("?rt=garbage", now, ls), null);
   eq(SG.readRefParam("?ref=abcd2345"), "ABCD2345");
+});
+
+const CEIL = await import("../tools/season1-ceiling.mjs");
+t("ceiling: one player 1,799 (21 days) vs 1,880 (22 UTC dates); referral cap 2,660 recruits; 7.5% network chain", () => {
+  const R = CEIL.report();
+  eq([R.sp.once, R.sp.daily, R.sp.days24h, R.sp.utcDates, R.sp.max21, R.sp.max22], [98, 81, 21, 22, 1799, 1880]);
+  eq([R.ref.l1ToCap22, R.ref.l1ToCap21, R.ref.l2ToCap22, R.ref.capCredits, Math.round(R.ref.ratioVs21)], [2660, 2780, 5320, 2500, 139]);
+  eq(R.mega, { points: 251880, credits: 2518.8 });
+  eq(R.networks22.map(x => x.theoreticalPoints), [202100, 1010500, 2021000, 10105000, 20210000]);
+  eq(R.networks22[2].realisticCredits, 6693.51);
+  const md = CEIL.markdown(R);
+  ok(!/at TGE/i.test(md) && !BANNED_RE.test(md) && /swapped for tokens after all seasons/.test(md) && /No token conversion rate/.test(md), "ceiling copy guardrails");
+});
+t("reject reasons: 7 codes with player messages; legacy free text passes through", () => {
+  eq(REJECT_CODES, ["greeting_only", "emoji_only", "copied_line", "engagement_bait", "coordinated_duplicate", "off_topic_or_unverified", "cap_or_duplicate"]);
+  ok(REJECT_REASONS.every(r => r.label && /^Not approved:/.test(r.playerMessage)), "messages");
+  ok(isRejectCode("emoji_only") && !isRejectCode("nope"), "isRejectCode");
+  eq(rejectMessage("legacy reason text"), "legacy reason text");
+  ok(/copy-pasted/.test(rejectMessage("copied_line")), "code → message");
+});
+t("FAQ: 11 entries, search matches every word, empty query returns all", () => {
+  eq(FAQ_ENTRIES.length, 11);
+  eq(searchFaq("", FAQ_ENTRIES).length, 11);
+  ok(searchFaq("wallet", FAQ_ENTRIES)[0].id === "wallet", "wallet first");
+  ok(searchFaq("prize bnb", FAQ_ENTRIES).some(e => e.id === "prize"), "prize");
+  eq(searchFaq("zzzz-nothing", FAQ_ENTRIES).length, 0);
+  ok(FAQ_ENTRIES.every(e => !/at TGE/i.test(e.answer) && !BANNED_RE.test(e.answer)), "FAQ guardrails");
+});
+t("UI: wave tabs + FAQ search in index.html; 12-task submit form; reject messages; review.html reject code dropdown", () => {
+  ok(/data-wave-tab/.test(HOW_SRC) && /role="tablist"/.test(HOW_SRC) && /Stay until season end/.test(HOW_SRC) && /All three waves are open/.test(HOW_SRC), "wave tabs");
+  ok(/id="faqQ"/.test(html) && /searchFaq\(q, FAQ_ENTRIES\)/.test(html) && /name="robots" content="noindex/.test(html), "faq + noindex");
+  ok(!/no follow-for-points|no retweet-for-points/i.test(html), "old follow/retweet rule removed");
+  eq(SG.taskFormSpec("follow_om").signal, null); eq(SG.taskFormSpec("follow_om").target, null);
+  ok(SG.taskFormSpec("reply_non_om").target.label.includes("not Onchain Matrix") && SG.taskFormSpec("quote_om").signal.required, "form spec");
+  eq((SG.taskOptionsHtml().match(/<option /g) || []).length, 12);
+  eq((SG.taskOptionsHtml().match(/<optgroup /g) || []).length, 3);
+  ok(/emoji-only/.test(SG.rejectText({ rejectCode: "emoji_only" })) && SG.rejectText({ rejectReason: "old" }) === "old", "rejectText");
+  const r = readFileSync(new URL("../review.html", import.meta.url), "utf8");
+  ok(/<select data-reason/.test(r) && /REJECT_REASONS\.map/.test(r) && /code: el\.querySelector\("\[data-reason\]"\)\.value/.test(r) && /id="rejectCodeList"/.test(r), "review reject codes");
+  ok(/\.\.\.SEASON1_POINTS/.test(r), "review base points from season1 tasks");
 });
 
 const summary = { total: results.length, passed: results.filter(r => r.pass).length, failed: results.filter(r => !r.pass).length, engine: CONFIG.version };
