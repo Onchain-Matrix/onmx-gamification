@@ -99,14 +99,14 @@ describe("Season 1 per-task caps (Worker)", () => {
     // like / repost / quote / reply / translate on the same OM post the same day are different tasks ⇒ all allowed
     const post = OM();
     const t = Date.parse("2026-12-07T15:00:00Z");
-    for (const b of [{ type: "like_om", targetUrl: post }, { type: "repost_om", targetUrl: post }, { type: "quote_om", signalUrl: own(), targetUrl: post },
+    for (const b of [{ type: "like_om" }, { type: "repost_om" }, { type: "quote_om", signalUrl: own(), targetUrl: post },
       { type: "reply_om", signalUrl: own(), targetUrl: post }, { type: "translate_post", signalUrl: own(), targetUrl: post }]) {
       const r = await sub(k, b, t);
       expect([b.type, r.status]).toEqual([b.type, 200]);
     }
-    expect((await sub(k, { type: "like_om", targetUrl: OM() }, t)).json.error).toBe("task_cap_reached");
-    // the same OM post can't be liked twice for points (even on another day)
-    expect((await sub(k, { type: "like_om", targetUrl: post }, t + 864e5)).json.error).toBe("duplicate_target");
+    expect((await sub(k, { type: "like_om" }, t)).json.error).toBe("task_cap_reached");
+    // account-verified: the next UTC day a new like claim is allowed again (no link, so no duplicate_target)
+    expect((await sub(k, { type: "like_om" }, t + 864e5)).status).toBe(200);
   });
 
   it("reply_non_om: 2 per UTC day on different accounts; OM posts don't qualify", async () => {
@@ -150,14 +150,14 @@ describe("Season 1 per-task caps (Worker)", () => {
     const dayBodies = () => [
       { type: "orig_post", signalUrl: own() }, { type: "quote_om", signalUrl: own(), targetUrl: OM() }, { type: "reply_om", signalUrl: own(), targetUrl: OM() },
       { type: "reply_non_om", signalUrl: own(), targetUrl: `https://x.com/m_a${seq}/status/${sid()}` }, { type: "reply_non_om", signalUrl: own(), targetUrl: `https://x.com/m_b${seq}/status/${sid()}` },
-      { type: "like_om", targetUrl: OM() }, { type: "repost_om", targetUrl: OM() }, { type: "translate_post", signalUrl: own(), targetUrl: OM() },
+      { type: "like_om" }, { type: "repost_om" }, { type: "translate_post", signalUrl: own(), targetUrl: OM() },
     ];
-    const once = [{ type: "pin_post", targetUrl: OM() }, { type: "bio_tag" }, { type: "meme", signalUrl: own() }, { type: "follow_om" }, { type: "thread", signalUrl: own() }];
+    const once = [{ type: "pin_post" }, { type: "bio_tag" }, { type: "meme", signalUrl: own() }, { type: "follow_om" }, { type: "thread", signalUrl: own() }];
     const ids = [];
     const days = 3;
     for (let d = 0; d < days; d++) {
       const t = START_MS + d * 864e5 + 1000;
-      for (const b of [...(d === 0 ? once : []), ...dayBodies(), { type: "like_om", targetUrl: OM() }]) {
+      for (const b of [...(d === 0 ? once : []), ...dayBodies(), { type: "like_om" }]) {
         const r = await sub(k, b, t);
         if (r.status === 200) ids.push(r.json.id);
       }
@@ -165,6 +165,63 @@ describe("Season 1 per-task caps (Worker)", () => {
     for (const id of ids) expect((await approve(id, END_MS - 1)).status).toBe(200);
     const led = await env.DB.prepare(`SELECT COALESCE(SUM(credits),0) AS c FROM credit_ledger WHERE player_id = ? AND kind = 'signal'`).bind(p.json.playerId).first();
     expect(led.c).toBe(maxTaskPoints(days)); // 98 + 3 × 81 = 341 (the extra like each day was refused)
+  });
+});
+
+describe("account-verified tasks (no link) + no referee note", () => {
+  const ACCOUNT_TASKS = ["bio_tag", "pin_post", "follow_om", "like_om", "repost_om"];
+  const LINK_TASKS = ["meme", "orig_post", "thread", "quote_om", "reply_om", "reply_non_om", "translate_post"];
+  it("task table: requiresLink false on the 5 account-verified tasks, true on the 7 post tasks", () => {
+    for (const id of ACCOUNT_TASKS) expect([id, SEASON1_TASKS.find((t) => t.id === id).requiresLink]).toEqual([id, false]);
+    for (const id of LINK_TASKS) expect([id, SEASON1_TASKS.find((t) => t.id === id).requiresLink]).toEqual([id, true]);
+  });
+  it("omitted/empty/null signalUrl + omitted why succeed; why is stored as an empty string; signal_key / signal_url stay NULL", async () => {
+    const p = await register("acct_one");
+    const k = p.json.playerKey;
+    const forms = [{}, { signalUrl: "" }, { signalUrl: null, targetUrl: null, why: "" }, { why: "   " }, { signalUrl: "garbage", targetUrl: "garbage" }];
+    for (let i = 0; i < ACCOUNT_TASKS.length; i++) {
+      const type = ACCOUNT_TASKS[i];
+      const r = await sub(k, { type, ...forms[i] });
+      expect([type, r.status, r.json.error]).toEqual([type, 200, undefined]);
+      const row = await env.DB.prepare(`SELECT signal_url, signal_key, target_url, target_key, why FROM signals WHERE id = ?`).bind(r.json.id).first();
+      expect(row).toEqual({ signal_url: null, signal_key: null, target_url: null, target_key: null, why: "" });
+    }
+  });
+  it("many players can claim the same account-verified task (no UNIQUE collision); per-player once / 1-per-day caps still hold", async () => {
+    const keys = [];
+    for (const h of ["acct_p1", "acct_p2", "acct_p3"]) keys.push((await register(h)).json.playerKey);
+    const t = START_MS + 3600_000;
+    for (const k of keys) for (const type of ACCOUNT_TASKS) expect([type, (await sub(k, { type }, t)).status]).toEqual([type, 200]);
+    const n = await env.DB.prepare(`SELECT COUNT(*) AS n FROM signals WHERE signal_key IS NULL AND signal_type = 'bio_tag'`).first();
+    expect(Number(n.n)).toBeGreaterThanOrEqual(3);
+    for (const k of keys) {
+      for (const type of ["bio_tag", "pin_post", "follow_om"]) { // once per season
+        const r = await sub(k, { type }, t + 2 * 864e5);
+        expect([type, r.status, r.json.error]).toEqual([type, 409, "task_cap_reached"]);
+      }
+      for (const type of ["like_om", "repost_om"]) { // 1/day: same UTC day refused, next UTC day allowed
+        expect([type, (await sub(k, { type }, t + 60_000)).json.error]).toEqual([type, "task_cap_reached"]);
+        expect([type, (await sub(k, { type }, t + 864e5)).status]).toEqual([type, 200]);
+      }
+    }
+  });
+  it("post-link tasks still need a link to the player's own post (clean 400), and reply_non_om still needs its target", async () => {
+    const p = await register("acct_link");
+    const k = p.json.playerKey;
+    for (const type of ["meme", "orig_post", "thread", "quote_om", "reply_om", "reply_non_om", "translate_post"]) {
+      for (const body of [{ type }, { type, signalUrl: "" }, { type, signalUrl: null }]) {
+        const r = await sub(k, body);
+        expect([type, r.status, r.json.error]).toEqual([type, 400, "invalid_signal_url"]);
+      }
+    }
+    const r = await sub(k, { type: "reply_non_om", signalUrl: `https://x.com/acct_link/status/${sid()}` });
+    expect([r.status, r.json.error]).toEqual([400, "target_required"]);
+    expect((await sub(k, { type: "orig_post", signalUrl: `https://x.com/acct_link/status/${sid()}` })).status).toBe(200);
+  });
+  it("Worker handlers never require a note: validation default is an empty string", async () => {
+    const { validateSubmission } = await import("../src/signals/policy.js");
+    expect(validateSubmission({ type: "orig_post", signalUrl: "https://x.com/someone/status/1234567" }, "someone").value.why).toBe("");
+    expect(validateSubmission({ type: "orig_post", signalUrl: "https://x.com/someone/status/1234567", why: "x".repeat(281) }, "someone").error).toBe("invalid_why");
   });
 });
 

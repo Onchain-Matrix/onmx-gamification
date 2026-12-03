@@ -23,15 +23,17 @@ export const WAVES = Object.freeze([
 ]);
 
 /**
+ * requiresLink (derived from proof.signal): true ⇒ the player submits a link to their own post; false ⇒ ACCOUNT-VERIFIED task
+ *   (pin, bio, follow, like, repost): no link is asked for or stored, and the Referee checks the player's X account/timeline directly.
  * proof.signal: "required" ⇒ a link to the player's own post (x.com/<player>/status/…); "none" ⇒ no own-post link.
  * proof.target: "om_post" ⇒ link to an Onchain Matrix post; "non_om_post" ⇒ link to someone else's post (not OM, not you);
  *               "none" ⇒ no target link (the Referee checks the profile directly).
  */
-const T = (o) => Object.freeze({ trackedByReferee: true, stayUntilSeasonEnd: false, distinctTargets: false, ...o, proof: Object.freeze(o.proof) });
+const T = (o) => Object.freeze({ trackedByReferee: true, stayUntilSeasonEnd: false, distinctTargets: false, ...o, requiresLink: o.proof.signal === "required", proof: Object.freeze(o.proof) });
 export const SEASON1_TASKS = Object.freeze([
   // Wave 1
   T({ id: "pin_post", wave: 1, category: "Extension", label: "Pin an OM post", points: 25, cap: "once", perDay: null, stayUntilSeasonEnd: true,
-    proof: { signal: "none", target: "om_post" },
+    proof: { signal: "none", target: "none" },
     desc: "Pin an Onchain Matrix post to your X profile. It must stay pinned until the season ends." }),
   T({ id: "bio_tag", wave: 1, category: "Extension", label: "Add $ONMX to your bio", points: 20, cap: "once", perDay: null, stayUntilSeasonEnd: true,
     proof: { signal: "none", target: "none" },
@@ -60,16 +62,18 @@ export const SEASON1_TASKS = Object.freeze([
     proof: { signal: "required", target: "non_om_post" },
     desc: "Reply to a relevant post from another account and bring Onchain Matrix in where it fits. Two a day, on different accounts." }),
   T({ id: "like_om", wave: 3, category: "Brand engagement", label: "Like an OM post", points: 3, cap: "daily", perDay: 1,
-    proof: { signal: "none", target: "om_post" },
+    proof: { signal: "none", target: "none" },
     desc: "Like an Onchain Matrix post." }),
   T({ id: "repost_om", wave: 3, category: "Brand engagement", label: "Repost an OM post", points: 8, cap: "daily", perDay: 1,
-    proof: { signal: "none", target: "om_post" },
+    proof: { signal: "none", target: "none" },
     desc: "Repost an Onchain Matrix post." }),
   T({ id: "translate_post", wave: 3, category: "Extension", label: "Translate a key post", points: 15, cap: "daily", perDay: 1,
     proof: { signal: "required", target: "om_post" },
     desc: "Translate a key Onchain Matrix post into another language and post it from your account." }),
 ]);
 
+/** Shown instead of a link field on account-verified tasks (requiresLink === false). */
+export const ACCOUNT_VERIFIED_NOTE = "Verified directly on your X account by the Referee — no link needed.";
 export const SEASON1_TASK_IDS = Object.freeze(SEASON1_TASKS.map((t) => t.id));
 export const SEASON1_TASK_BY_ID = Object.freeze(Object.fromEntries(SEASON1_TASKS.map((t) => [t.id, t])));
 /** { id: points } for the 12 Season 1 tasks. */

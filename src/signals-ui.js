@@ -4,7 +4,7 @@
  * Points come only from reviewer approval in the Worker; this client never computes or stores awards.
  */
 import { referralPanelCopy } from "./referral-tiers.js";
-import { SEASON1_TASKS, SEASON1_TASK_BY_ID, WAVES, capLabel, rejectMessage } from "./season1-tasks.js";
+import { SEASON1_TASKS, SEASON1_TASK_BY_ID, WAVES, ACCOUNT_VERIFIED_NOTE, capLabel, rejectMessage } from "./season1-tasks.js";
 
 const PLAYER_KEY = "onmx_player_v1";
 const PREVIEW_KEY = "onmx_admin_preview";
@@ -16,17 +16,27 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 // season1-tasks-v1: the 12 Season 1 tasks can be submitted (grouped by wave; all waves open). Legacy labels kept to display older rows.
 const SUBMIT_TYPES = Object.fromEntries(SEASON1_TASKS.map((t) => [t.id, t.label]));
 const TYPE_LABEL = { ...SUBMIT_TYPES, reply: "Reply to a target", quote: "Quote post", connect: "Connect", discover: "Discover", standalone: "Standalone post" };
-/** Proof fields per task: which links the form asks for (mirrors worker validateSubmission). */
+/** Placeholders for the post-link tasks (own post link / target post link). */
+const SIGNAL_PLACEHOLDER = {
+  meme: "Link to your meme post", orig_post: "Link to your post", thread: "Link to the first post of your thread",
+  quote_om: "Link to your quote post", reply_om: "Link to your reply", reply_non_om: "Link to your reply", translate_post: "Link to your translated post",
+};
+/**
+ * Proof fields per task: which links the form asks for (mirrors worker validateSubmission).
+ * Account-verified tasks (requiresLink false: pin, bio, follow, like, repost) get no link inputs, only a one-line note.
+ */
 export function taskFormSpec(type) {
   const t = SEASON1_TASK_BY_ID[type];
   if (!t) return null;
-  const sig = t.proof.signal === "required";
-  const tgt = t.proof.target;
+  const sig = t.requiresLink;
+  const tgt = sig ? t.proof.target : "none";
   return {
     type, label: t.label, points: t.points, cap: capLabel(t), stay: !!t.stayUntilSeasonEnd,
-    signal: sig ? { required: true, label: type === "thread" ? "First post of your thread" : type === "translate_post" ? "Your translated post" : "Your post link" } : null,
-    target: tgt === "none" ? null : { required: true, label: tgt === "om_post" ? (type === "translate_post" ? "Onchain Matrix post you translated" : "Onchain Matrix post link") : "Post you replied to (another account, not Onchain Matrix)" },
-    note: tgt === "none" && !sig ? "No link needed — the Referee checks your X profile." : "",
+    accountVerified: !sig,
+    signal: sig ? { required: true, label: type === "thread" ? "First post of your thread" : type === "translate_post" ? "Your translated post" : type === "reply_om" || type === "reply_non_om" ? "Your reply link" : type === "quote_om" ? "Your quote post link" : "Your post link", placeholder: SIGNAL_PLACEHOLDER[type] || "Link to your post" } : null,
+    target: tgt === "none" ? null : { required: true, label: tgt === "om_post" ? (type === "translate_post" ? "Onchain Matrix post you translated" : "Onchain Matrix post link") : "Post you replied to (another account, not Onchain Matrix)",
+      placeholder: tgt === "om_post" ? "https://x.com/Onchain_Matrix/status/…" : "https://x.com/<other account>/status/…" },
+    note: sig ? "" : ACCOUNT_VERIFIED_NOTE,
   };
 }
 export function taskOptionsHtml() {
@@ -192,7 +202,7 @@ export async function mountSignalsPanel(opts) {
     }
     root.innerHTML = `<h3>Matrix Signals</h3>${banner}
       <p class="note">Complete any of the 12 Season 1 tasks listed below. All three waves stay open for the entire season (the wave tabs are only for organization).</p>
-      <p class="note">Most tasks require an action on X plus a proof link for the Referee. Profile tasks (pin, bio, follow) are verified directly against your account.</p>
+      <p class="note">Most tasks require an action on X plus a proof link for the Referee. Account tasks (pin, bio, follow, like, repost) are verified directly on your X account, with no link needed.</p>
       <p class="note">The Referee manually approves or rejects every claim. Low-effort, copied, off-topic, or duplicated claims are rejected. Points are only awarded for claims approved while Season 1 is live (Dec 4–25, 2026).</p>
       ${refLine}
       <form class="s" id="sgJoin" autocomplete="off"><input id="sgHandle" maxlength="16" placeholder="@your_handle" aria-label="Your X handle"><button class="btn" type="submit">Join</button></form>
@@ -235,7 +245,7 @@ export async function mountSignalsPanel(opts) {
     const me = r.json;
     const link = referralShareLink(SIGNALS.referralLinkBase, me.handle);
     const chip = (s) => s.status === "approved" ? `<span class="chip ok">Approved · +${s.credits} points</span>` : s.status === "rejected" ? `<span class="chip no">Not approved</span>` : `<span class="chip">In review</span>`;
-    const list = me.signals.length ? me.signals.slice(0, 10).map((s) => `<li>${chip(s)} <b>${esc(TYPE_LABEL[s.type] || s.type)}</b> · ${esc(TOPIC_LABEL[s.topic] || s.topic)}${s.signalUrl ? ` · <a href="${esc(s.signalUrl)}" target="_blank" rel="noopener nofollow">post</a>` : ""}${s.status === "rejected" && rejectText(s) ? `<div class="note" data-reject-code="${esc(s.rejectCode || "")}">${esc(rejectText(s))}</div>` : ""}</li>`).join("") : `<li class="note">No signals yet.</li>`;
+    const list = me.signals.length ? me.signals.slice(0, 10).map((s) => `<li>${chip(s)} <b>${esc(TYPE_LABEL[s.type] || s.type)}</b> ${s.signalUrl ? ` · <a href="${esc(s.signalUrl)}" target="_blank" rel="noopener nofollow">post</a>` : ""}${s.status === "rejected" && rejectText(s) ? `<div class="note" data-reject-code="${esc(s.rejectCode || "")}">${esc(rejectText(s))}</div>` : ""}</li>`).join("") : `<li class="note">No signals yet.</li>`;
     const sigHtml = showSignals ? `
       <div class="sgstats"><div><div class="big" style="font-size:26px">${me.credits.seasonSignal}</div><div class="unit">Season ${me.season} signal points</div></div>
         ${showReferral ? `<div><div class="big" style="font-size:26px">${me.credits.referralLifetime}</div><div class="unit">Lifetime referral points</div></div>` : ""}</div>
@@ -244,7 +254,7 @@ export async function mountSignalsPanel(opts) {
         <div class="full task-hint" id="sgHint"></div>
         <div class="full" id="sgUrlRow"><label for="sgUrl" id="sgUrlLabel">Your post link</label><input id="sgUrl" type="url" inputmode="url" placeholder="https://x.com/${esc(me.handle.slice(1))}/status/…"></div>
         <div class="full" id="sgTargetRow"><label for="sgTarget" id="sgTargetLabel">Onchain Matrix post link</label><input id="sgTarget" type="url" inputmode="url" placeholder="https://x.com/…"></div>
-        <div class="full"><label for="sgWhy">Note for the Referee (optional)</label><textarea id="sgWhy" maxlength="280" rows="2" placeholder="Anything that helps verify this claim"></textarea></div>
+        <div class="full note" id="sgVerifyNote" hidden></div>
         <div class="full sgrow"><label class="inl"><input id="sgMention" type="checkbox"> I mentioned @Onchain_Matrix</label><button class="btn" type="submit">Submit for review</button></div>
         <div class="full note" id="sgMsg" aria-live="polite"></div>
       </form>
@@ -269,11 +279,13 @@ export async function mountSignalsPanel(opts) {
       const spec = taskFormSpec(form.querySelector("#sgType").value);
       if (!spec) return;
       const usage = (me.taskUsage || {})[spec.type] || { season: 0, today: 0 };
-      form.querySelector("#sgHint").textContent = `${spec.points} points · ${spec.cap}${spec.stay ? " · must stay until season end" : ""}${spec.note ? " · " + spec.note : ""} · used today: ${usage.today}, this season: ${usage.season}`;
+      form.querySelector("#sgHint").textContent = `${spec.points} points · ${spec.cap}${spec.stay ? " · must stay until season end" : ""} · used today: ${usage.today}, this season: ${usage.season}`;
       form.querySelector("#sgUrlRow").hidden = !spec.signal;
-      if (spec.signal) form.querySelector("#sgUrlLabel").textContent = spec.signal.label;
+      if (spec.signal) { form.querySelector("#sgUrlLabel").textContent = spec.signal.label; form.querySelector("#sgUrl").placeholder = spec.signal.placeholder; }
       form.querySelector("#sgTargetRow").hidden = !spec.target;
-      if (spec.target) form.querySelector("#sgTargetLabel").textContent = spec.target.label;
+      if (spec.target) { form.querySelector("#sgTargetLabel").textContent = spec.target.label; form.querySelector("#sgTarget").placeholder = spec.target.placeholder; }
+      const vn = form.querySelector("#sgVerifyNote");
+      vn.hidden = !spec.accountVerified; vn.textContent = spec.accountVerified ? spec.note : "";
     };
     if (form) { form.querySelector("#sgType").addEventListener("change", syncTask); syncTask(); }
     if (form) form.onsubmit = async (ev) => {
@@ -284,7 +296,7 @@ export async function mountSignalsPanel(opts) {
         type: form.querySelector("#sgType").value,
         signalUrl: form.querySelector("#sgUrlRow").hidden ? "" : form.querySelector("#sgUrl").value.trim(),
         targetUrl: form.querySelector("#sgTargetRow").hidden ? "" : form.querySelector("#sgTarget").value.trim(),
-        why: form.querySelector("#sgWhy").value.trim(), onmxMentioned: form.querySelector("#sgMention").checked,
+        onmxMentioned: form.querySelector("#sgMention").checked,
       };
       const res = await call("/v1/signals", { method: "POST", body, playerKey: player.key });
       if (!res.ok) { msg.textContent = errText(res.json, res.status); return; }

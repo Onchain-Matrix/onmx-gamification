@@ -128,7 +128,8 @@ export function parseProfileUrl(raw) {
  *  - proof.signal "required": a post by the player's own handle (X handle tied to the profile).
  *  - proof.target "om_post": a post by @Onchain_Matrix; "non_om_post": a post by another account (not OM, not the player);
  *    "none": no target link (the Referee checks the player's profile; e.g. bio tag, follow).
- * Topic and "why" are optional for Season 1 tasks (topic defaults to "other"; why defaults to the task label).
+ * Topic and "why" are optional for Season 1 tasks (topic defaults to "other"; why defaults to ""). Account-verified tasks
+ * (requiresLink false) ignore any link sent.
  * target_key is namespaced by task ("like_om:<statusId>") so one OM post can be used by several different tasks.
  */
 export function validateSubmission(body, playerHandle, p = SIGNAL_POLICY) {
@@ -138,25 +139,22 @@ export function validateSubmission(body, playerHandle, p = SIGNAL_POLICY) {
   const rawTopic = String(body?.topic || "").toLowerCase();
   const topic = rawTopic || "other";
   if (!p.topics.includes(topic)) return { ok: false, error: "invalid_topic" };
-  let why = String(body?.why ?? "").trim().replace(/\s+/g, " ");
+  // The public form no longer asks for a note; an omitted/empty "why" is stored as "". (An API caller may still send one.)
+  const why = String(body?.why ?? "").trim().replace(/\s+/g, " ");
   if (why.length > p.whyMax) return { ok: false, error: "invalid_why" };
-  if (!why) why = task.label;
 
+  // requiresLink === false ⇒ account-verified task (pin, bio, follow, like, repost): any signal/target URL is ignored,
+  // so signal_key / target_key stay NULL (no UNIQUE collisions between players) and per-player caps do the limiting.
   let signal = null;
-  const rawSignal = String(body?.signalUrl ?? "").trim();
-  if (task.proof.signal === "required") {
-    signal = parseStatusUrl(rawSignal);
-    if (!signal) return { ok: false, error: "invalid_signal_url" };
-    if (signal.handle !== playerHandle) return { ok: false, error: "signal_not_by_player" };
-  } else if (rawSignal) {
-    // Optional extra proof (e.g. a profile/post link). Must still be the player's own post when it is a status link.
+  const rawSignal = task.requiresLink ? String(body?.signalUrl ?? "").trim() : "";
+  if (task.requiresLink) {
     signal = parseStatusUrl(rawSignal);
     if (!signal) return { ok: false, error: "invalid_signal_url" };
     if (signal.handle !== playerHandle) return { ok: false, error: "signal_not_by_player" };
   }
 
   let target = null;
-  const rawTarget = String(body?.targetUrl ?? "").trim();
+  const rawTarget = task.requiresLink ? String(body?.targetUrl ?? "").trim() : "";
   if (task.proof.target === "om_post" || task.proof.target === "non_om_post") {
     if (!rawTarget) return { ok: false, error: "target_required" };
     const st = parseStatusUrl(rawTarget);

@@ -577,6 +577,26 @@ t("UI: wave tabs + FAQ search in index.html; 12-task submit form; reject message
   ok(/id="faqQ"/.test(html) && /searchFaq\(q, FAQ_ENTRIES\)/.test(html) && /name="robots" content="noindex/.test(html), "faq + noindex");
   ok(!/no follow-for-points|no retweet-for-points/i.test(html), "old follow/retweet rule removed");
   eq(SG.taskFormSpec("follow_om").signal, null); eq(SG.taskFormSpec("follow_om").target, null);
+  // formfix1: account-verified tasks show no link inputs, only the 1-line note; post tasks keep link input + task-specific placeholder
+  for (const id of ["bio_tag", "pin_post", "follow_om", "like_om", "repost_om"]) {
+    const sp = SG.taskFormSpec(id);
+    ok(sp.accountVerified && sp.signal === null && sp.target === null && sp.note === "Verified directly on your X account by the Referee — no link needed.", "account-verified " + id);
+    ok(SEASON1_TASK_BY_ID[id].requiresLink === false, "requiresLink false " + id);
+  }
+  for (const id of ["meme", "orig_post", "thread", "quote_om", "reply_om", "reply_non_om", "translate_post"]) {
+    const sp = SG.taskFormSpec(id);
+    ok(!sp.accountVerified && sp.signal && sp.signal.required && /^Link to /.test(sp.signal.placeholder) && sp.note === "", "post-link " + id);
+    ok(SEASON1_TASK_BY_ID[id].requiresLink === true, "requiresLink true " + id);
+  }
+  ok(SG.taskFormSpec("reply_non_om").target && SG.taskFormSpec("reply_om").target && !SG.taskFormSpec("orig_post").target, "targets: reply_non_om/reply_om yes, orig_post no");
+  {
+    const uiSrc = readFileSync(new URL("../src/signals-ui.js", import.meta.url), "utf8");
+    ok(!/Note for the Referee/i.test(uiSrc) && !/Note for the Referee/i.test(html) && !/sgWhy/.test(uiSrc), "Note for the Referee removed");
+    ok(/id="sgVerifyNote"/.test(uiSrc), "account-verified note element");
+    const rv = readFileSync(new URL("../review.html", import.meta.url), "utf8");
+    ok(/accountVerified\(s\)/.test(rv) && /https:\/\/x\.com\/" \+ s\.handle/.test(rv) && /requiresLink === false/.test(rv), "review.html links the player's X profile for account-verified claims");
+    ok(/20261203-formfix1/.test(rv) && /ASSET_V = "20261203-formfix1"/.test(html), "asset versions bumped");
+  }
   ok(SG.taskFormSpec("reply_non_om").target.label.includes("not Onchain Matrix") && SG.taskFormSpec("quote_om").signal.required, "form spec");
   eq((SG.taskOptionsHtml().match(/<option /g) || []).length, 12);
   eq((SG.taskOptionsHtml().match(/<optgroup /g) || []).length, 3);

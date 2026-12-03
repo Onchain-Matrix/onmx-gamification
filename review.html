@@ -49,17 +49,17 @@ button.ghost{background:transparent;border:1px solid var(--line)}button.danger{b
 <div id="list"></div>
 </div>
 <script type="module">
-import { REJECT_REASONS, SEASON1_TASK_BY_ID, SEASON1_POINTS, capLabel } from "./src/season1-tasks.js?v=20261202-season1handoff1";
+import { REJECT_REASONS, SEASON1_TASK_BY_ID, SEASON1_POINTS, capLabel } from "./src/season1-tasks.js?v=20261203-formfix1";
 const API = "https://onmx-gamification-claims.onmx.workers.dev";
 const KEY = "onmx_admin_token";
-const REVIEW_V = "20261202-season1handoff1";
+const REVIEW_V = "20261203-formfix1";
 const TIER_LABEL = { accepted: "Accepted", strong: "Strong", outstanding: "Outstanding" };
 // season1-tasks-v1 (mirrors worker/src/signals/policy.js): flat points per approved claim; tiers are quality labels only. "reply" = legacy v2 row.
 const BASE = { reply: 10, ...SEASON1_POINTS };
 const rejectOptions = () => `<option value="">Reject reason…</option>` + REJECT_REASONS.map(r => `<option value="${r.code}">${esc(r.label)}</option>`).join("");
 const CHECK = {
-  pin_post: "the pinned post is an Onchain Matrix post and is pinned on the player's profile now (must stay until season end)",
-  bio_tag: "bio mentions @Onchain_Matrix now (must stay until season end)",
+  pin_post: "open the player's profile: the pinned post is an Onchain Matrix post and is pinned now (must stay until season end)",
+  bio_tag: "open the player's profile: bio contains $ONMX now (must stay until season end)",
   meme: "original ONMX meme posted by the player, not a repost or stolen image",
   follow_om: "player's X account follows @Onchain_Matrix",
   orig_post: "original post by the player about ONMX, not a copy; 1 per day",
@@ -67,8 +67,8 @@ const CHECK = {
   quote_om: "player's post quotes the linked Onchain Matrix post with real commentary; 1 per day",
   reply_om: "reply under the linked Onchain Matrix post adds something; 1 per day",
   reply_non_om: "reply on another account's post (not Onchain Matrix); 2 per day on different accounts",
-  like_om: "player liked the linked Onchain Matrix post; 1 per day",
-  repost_om: "player reposted the linked Onchain Matrix post; 1 per day",
+  like_om: "player's likes show an Onchain Matrix post liked today; 1 per day (no link submitted)",
+  repost_om: "player's timeline shows a repost of an Onchain Matrix post today; 1 per day (no link submitted)",
   translate_post: "player's post is a faithful translation of the linked Onchain Matrix post; 1 per day",
   reply: "legacy reply: target has 10,000+ followers, is 3+ months old and relevant to crypto, web3 or ONMX",
 };
@@ -124,6 +124,8 @@ function scoreBox(s) {
     ${cluster ? `<div>Cluster: ${cluster}</div>` : ""}
     <div class="mute">Advice only — you choose the tier and approve or reject. Auto-approve stays off.</div></div>`;
 }
+/** Account-verified Season 1 tasks (pin, bio, follow, like, repost) have no submitted link: the Referee opens the player's X profile. */
+const accountVerified = s => !s.signalUrl && !s.targetUrl && SEASON1_TASK_BY_ID[s.type] && SEASON1_TASK_BY_ID[s.type].requiresLink === false;
 function card(s) {
   const f = s.flags || {};
   const flags = [s.preview ? `<span class="flag">preview</span>` : "", f.firstApproval && s.status === "pending" ? `<span class="flag">first signal</span>` : "",
@@ -146,8 +148,8 @@ function card(s) {
   return `<div class="card" data-id="${esc(s.id)}" data-type="${esc(s.type)}">
     <div class="row"><h2>${esc(s.handle)} · ${esc(s.type)} · ${esc(s.topic)}</h2><span class="mute">${esc(s.submittedAt)}</span>
       <span class="flag">${esc(s.status)}${s.status === "approved" ? " · " + esc(s.tier) + " · " + s.credits + " points" : ""}</span>${flags}</div>
-    <div class="mute">Signal: ${xLink(s.signalUrl)} · Target: ${xLink(s.targetUrl)} ${s.targetHandle ? "(" + esc(s.targetHandle) + ")" : ""} · ONMX mentioned: ${s.onmxMentioned ? "yes" : "no"}</div>
-    <div class="why">${esc(s.why)}</div>
+    <div class="mute">${accountVerified(s) ? `Account-verified task (no link submitted) · Check on X: ${xLink("https://x.com/" + s.handle.replace(/^@/, ""))}` : `Signal: ${xLink(s.signalUrl)} · Target: ${xLink(s.targetUrl)} ${s.targetHandle ? "(" + esc(s.targetHandle) + ")" : ""}`} · ONMX mentioned: ${s.onmxMentioned ? "yes" : "no"}</div>
+    ${s.why ? `<div class="why">${esc(s.why)}</div>` : ""}
     <div class="mute" data-checklist>Check before approving: ${esc(CHECK[s.type] || "proof matches the task")}${SEASON1_TASK_BY_ID[s.type] ? " · cap " + esc(capLabel(SEASON1_TASK_BY_ID[s.type])) : ""} · no near-duplicates · fake-account check.</div>${scoreBox(s)}${s.rejectCode || s.rejectReason ? `<div class="mute">Reason: ${esc(s.rejectCode ? s.rejectCode + " — " + (s.rejectMessage || "") : s.rejectReason)}</div>` : ""}${actions}</div>`;
 }
 function readOutcomes(el) {

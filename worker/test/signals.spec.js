@@ -153,12 +153,16 @@ describe("signals policy (pure)", () => {
       expect(validateSubmission({ type, signalUrl: "https://x.com/alice/status/111111", targetUrl: "https://x.com/onchain_matrix/status/2222222" }, "alice").ok).toBe(true);
     }
     for (const type of ["pin_post", "like_om", "repost_om"]) {
-      expect(validateSubmission({ type }, "alice").error).toBe("target_required");
-      const v = validateSubmission({ type, targetUrl: "https://x.com/Onchain_Matrix/status/2222222" }, "alice");
+      // account-verified: no link needed; any link sent is ignored (keys stay NULL)
+      const v = validateSubmission({ type }, "alice");
       expect(v.ok).toBe(true);
       expect(v.value.signalKey).toBeNull();
+      expect(v.value.targetKey).toBeNull();
+      expect(v.value.targetUrl).toBeNull();
       expect(v.value.topic).toBe("other"); // topic + why optional for Season 1 tasks
-      expect(v.value.why.length).toBeGreaterThan(3);
+      expect(v.value.why).toBe("");
+      const w = validateSubmission({ type, signalUrl: "not a url", targetUrl: "https://x.com/Onchain_Matrix/status/2222222" }, "alice");
+      expect(w.ok).toBe(true); expect(w.value.signalUrl).toBeNull(); expect(w.value.targetKey).toBeNull();
     }
     // own-post tasks without a target
     for (const type of ["meme", "orig_post", "thread"]) {
@@ -230,10 +234,10 @@ describe("signals API", () => {
     const T = START_MS + 7 * 864e5 + 60_000;
     const own = () => `https://x.com/alice_day/status/${sid()}`;
     const bodies = [
-      { type: "pin_post", targetUrl: OM() }, { type: "bio_tag" }, { type: "meme", signalUrl: own() }, { type: "follow_om" },
+      { type: "pin_post" }, { type: "bio_tag" }, { type: "meme", signalUrl: own() }, { type: "follow_om" },
       { type: "orig_post", signalUrl: own() }, { type: "thread", signalUrl: own() }, { type: "quote_om", signalUrl: own(), targetUrl: OM() },
       { type: "reply_om", signalUrl: own(), targetUrl: OM() }, { type: "reply_non_om", signalUrl: own(), targetUrl: `https://x.com/acct_one/status/${sid()}` },
-      { type: "reply_non_om", signalUrl: own(), targetUrl: `https://x.com/acct_two/status/${sid()}` }, { type: "like_om", targetUrl: OM() },
+      { type: "reply_non_om", signalUrl: own(), targetUrl: `https://x.com/acct_two/status/${sid()}` }, { type: "like_om" },
       { type: "repost_om", targetUrl: OM() }, { type: "translate_post", signalUrl: own(), targetUrl: OM() },
     ];
     expect(bodies.length).toBe(SIGNAL_POLICY.maxSubmissionsPerDay);
